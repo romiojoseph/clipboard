@@ -181,6 +181,65 @@
     flex-shrink: 0;
 }
 
+/* Open Source Banner */
+.ossBanner {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 16px;
+    background: var(--neutral-1);
+    border: 1px dashed var(--neutral-5);
+    border-radius: 24px;
+    corner-shape: squircle;
+    margin: 4px 0 8px;
+    flex-shrink: 0;
+}
+
+
+.ossText {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.ossHeading {
+    font-size: var(--font-caption);
+    font-weight: 700;
+    color: var(--neutral-11);
+    line-height: 1.3;
+}
+
+.ossDesc {
+    font-size: var(--font-label);
+    color: var(--neutral-10);
+    line-height: 1.3;
+}
+
+.ossBtn {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    background: var(--neutral-4);
+    color: var(--neutral-11);
+    font-size: var(--font-label);
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--neutral-5);
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    font-family: inherit;
+    line-height: 1.4;
+}
+
+.ossBtn:hover {
+    background: var(--neutral-5);
+    color: var(--neutral-12);
+    border-color: var(--neutral-6);
+}
+
 /* Shutdown — pinned to bottom, full width */
 .shutdownBtn {
     width: 100%;
@@ -259,18 +318,17 @@
 }
 
 .selectionActionBtn {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 8px;
-    padding: 9px 12px;
+    padding: 8px 12px;
     background: var(--neutral-4);
     border: 1px solid var(--neutral-5);
     border-radius: 16px;
     corner-shape: squircle;
     color: var(--neutral-12);
     font-size: var(--font-body);
-    font-family: inherit;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.32s ease-in-out;
@@ -506,6 +564,49 @@
 
 .tagSelectIcon {
     color: var(--neutral-6);
+}
+
+/* Pagination Controls */
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px 0;
+    flex-shrink: 0;
+}
+
+.pageBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--neutral-4);
+    background: var(--neutral-2);
+    color: var(--neutral-10);
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+}
+
+.pageBtn:hover:not(:disabled) {
+    background: var(--neutral-3);
+    color: var(--neutral-12);
+    border-color: var(--neutral-5);
+}
+
+.pageBtn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.pageInfo {
+    font-size: var(--font-body);
+    font-weight: 600;
+    color: var(--neutral-10);
+    min-width: 60px;
+    text-align: center;
 }
 
 /* Alerts and status bars */

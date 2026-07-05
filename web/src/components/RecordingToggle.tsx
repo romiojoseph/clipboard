@@ -1,4 +1,5 @@
 import { Circle, RadioButton } from '@phosphor-icons/react';
+import Tooltip from './Tooltip';
 import styles from './RecordingToggle.module.css';
 
 type RecordingToggleProps = {
@@ -15,6 +16,7 @@ export default function RecordingToggle({
     const weight = recording ? 'fill' : 'duotone';
 
     return (
+        <Tooltip text={recording ? 'Turn recording off' : 'Turn recording on'}>
         <button
             onClick={() => onToggle(!recording)}
             className={`${styles.toggle} ${recording ? styles.on : styles.off}`}
@@ -25,5 +27,6 @@ export default function RecordingToggle({
             <Icon size={24} weight={weight} />
             <span className={styles.label}>{label}</span>
         </button>
+        </Tooltip>
     );
 }

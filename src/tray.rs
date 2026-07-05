@@ -32,7 +32,7 @@ pub fn build_tray_menu(db: Arc<Mutex<DB>>) -> Menu {
 
     let _ = menu.append(&PredefinedMenuItem::separator());
 
-    if let Ok(clips) = db_lock.get_clips("") {
+    if let Ok((clips, _)) = db_lock.get_clips("", None, None) {
         let limit = clips.len().min(10);
         for i in 0..limit {
             let clip = &clips[i];
@@ -85,7 +85,7 @@ pub fn handle_menu_event(id: &str, db: &Arc<Mutex<DB>>) {
             if let Some(idx_str) = id.strip_prefix(ID_CLIP_PREFIX) {
                 if let Ok(idx) = idx_str.parse::<usize>() {
                     let db = db.lock().unwrap();
-                    if let Ok(clips) = db.get_clips("") {
+                    if let Ok((clips, _)) = db.get_clips("", None, None) {
                         if let Some(clip) = clips.get(idx) {
                             if !clip.content.starts_with("[FILE]:") {
                                 if let Ok(mut c) = arboard::Clipboard::new() {

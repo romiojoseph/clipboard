@@ -18,10 +18,12 @@ import {
     ArrowSquareOut as ArrowSquareOutIcon,
     FolderOpen as FolderOpenIcon,
     BracketsCurly as BracketsCurlyIcon,
-    XIcon
+    XIcon,
+    FloppyDisk as FloppyDiskIcon
 } from '@phosphor-icons/react';
 import type { Clip } from '../types';
 import Button from './Button';
+import Tooltip from './Tooltip';
 import { formatDate } from '../utils/date';
 import styles from './ClipList.module.css';
 
@@ -274,6 +276,20 @@ export default function ClipList({
         }
     };
 
+    const toggleSave = async (id: number, saved: boolean) => {
+        try {
+            const res = await fetch(`${apiBase}/clips/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ saved: !saved }),
+            });
+            if (!res.ok) throw new Error('Toggle save failed');
+            onRefresh();
+        } catch (err) {
+            onShowAlert('Error', 'Failed to toggle save.', 'error');
+        }
+    };
+
     const handleToggleTag = async (clip: Clip, tag: string) => {
         const assigned = clip.tags ? clip.tags.split(',').filter(Boolean) : [];
         const updated = assigned.includes(tag)
@@ -312,6 +328,31 @@ export default function ClipList({
         }
     };
 
+    const clipMeta = useMemo(() => {
+        const map = new Map<number, {
+            sensitive: boolean;
+            isCode: boolean;
+            isUrl: boolean;
+            isFilePath: boolean;
+            isJson: boolean;
+            isColor: boolean;
+            assignedTags: string[];
+        }>();
+        clips.forEach(clip => {
+            const content = clip.content;
+            map.set(clip.id, {
+                sensitive: isSensitive(content),
+                isCode: isCode(content),
+                isUrl: isUrl(content),
+                isFilePath: isFilePath(content),
+                isJson: isJson(content),
+                isColor: isColor(content),
+                assignedTags: clip.tags ? clip.tags.split(',').filter(Boolean) : [],
+            });
+        });
+        return map;
+    }, [clips]);
+
     const toggleSelection = (id: number) => {
         if (selectedIds.includes(id)) {
             onSelectionChange(selectedIds.filter((sid) => sid !== id));
@@ -331,9 +372,10 @@ export default function ClipList({
     return (
         <div className={styles.list}>
             {clips.map((clip) => {
+                const meta = clipMeta.get(clip.id)!;
                 const isSelected = selectedIds.includes(clip.id);
-                const assignedTags = clip.tags ? clip.tags.split(',').filter(Boolean) : [];
-                const sensitive = isSensitive(clip.content);
+                const assignedTags = meta.assignedTags;
+                const sensitive = meta.sensitive;
                 const isMasked = sensitive && !unmaskedIds.includes(clip.id);
 
                 return (
@@ -350,16 +392,21 @@ export default function ClipList({
                                         autoFocus
                                     />
                                     <div className={styles.editActions}>
+                                        <Tooltip text="Save changes">
                                         <Button onClick={() => handleSaveEdit(clip.id)} size="sm" variant="primary">
                                             Save
                                         </Button>
+                                        </Tooltip>
+                                        <Tooltip text="Cancel editing">
                                         <Button onClick={() => setEditingId(null)} size="sm" variant="outline">
                                             Cancel
                                         </Button>
+                                        </Tooltip>
                                     </div>
                                 </div>
                             ) : (
                                 <>
+                                    <Tooltip text={clip.content.startsWith('[FILE]:') ? 'Copy image to clipboard' : 'Click to copy'}>
                                     <div onClick={() => copyToClipboard(clip.content)} style={{ cursor: 'pointer' }}>
                                         {clip.content.startsWith('[FILE]:') ? (
                                             (() => {
@@ -383,11 +430,11 @@ export default function ClipList({
                                                     </div>
                                                 );
                                             })()
-                                        ) : isCode(clip.content) && !isMasked ? (
+                                        ) : meta.isCode && !isMasked ? (
                                             <CodeBlock content={clip.content} />
                                         ) : (
                                             <p className={styles.contentText}>
-                                                {isColor(clip.content) && !isMasked && (
+                                                {meta.isColor && !isMasked && (
                                                     <span
                                                         className={styles.colorSwatch}
                                                         style={{ backgroundColor: clip.content.trim() }}
@@ -397,6 +444,7 @@ export default function ClipList({
                                             </p>
                                         )}
                                     </div>
+                                    </Tooltip>
                                 </>
                             )}
                         </div>
@@ -405,19 +453,21 @@ export default function ClipList({
                                 <span key={tag} className={styles.tagBadge}>
                                     <TagIcon size={12} weight="duotone" />
                                     <span>{tag}</span>
+                                    <Tooltip text={`Remove ${tag}`}>
                                     <button
                                         className={styles.removeTagBtn}
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             handleRemoveTag(clip, tag);
                                         }}
-                                        title={`Remove ${tag}`}
                                     >
                                         <XIcon size={12} weight="bold" />
                                     </button>
+                                    </Tooltip>
                                 </span>
                             ))}
                             <div className={styles.tagSelectorWrapper}>
+                                <Tooltip text="Add a tag to this clip">
                                 <button
                                     className={styles.addTagButton}
                                     onClick={(e) => {
@@ -428,6 +478,7 @@ export default function ClipList({
                                     <PlusIcon size={12} weight="bold" />
                                     <span>Tag</span>
                                 </button>
+                                </Tooltip>
                                 {activeTagMenuId === clip.id && (
                                     <>
                                         <div
@@ -464,126 +515,137 @@ export default function ClipList({
                                 )}
                             </div>
                         </div>
-                        <div className={styles.actions}>
-                            <button
-                                onClick={() => toggleSelection(clip.id)}
-                                className={styles.rowSelectBtn}
-                                aria-label="Select clip"
-                            >
-                                {isSelected ? (
-                                    <CheckSquareIcon size={24} weight="fill" className={styles.rowSelectIconActive} />
-                                ) : (
-                                    <SquareIcon size={24} weight="duotone" className={styles.rowSelectIcon} />
-                                )}
-                            </button>
-                            {editingId !== clip.id && isUrl(clip.content) && (
+                         <div className={styles.actions}>
+                            <Tooltip text="Select clip">
                                 <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenLink(clip.content);
-                                    }}
+                                    onClick={() => toggleSelection(clip.id)}
                                     variant="outline"
                                     size="sm"
                                     className={styles.actionBtn}
-                                    title="Open Link in Browser"
                                 >
-                                    <ArrowSquareOutIcon size={16} weight="duotone" />
-                                    <span>Open Link</span>
+                                    <span className={`${styles.checkBox} ${isSelected ? styles.checkBoxChecked : ''}`}>
+                                        {isSelected && <span className={styles.checkMark} />}
+                                    </span>
                                 </Button>
+                            </Tooltip>
+                            {editingId !== clip.id && meta.isUrl && (
+                                <Tooltip text="Open Link in Browser">
+                                    <Button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleOpenLink(clip.content);
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <ArrowSquareOutIcon size={16} weight="duotone" />
+                                    </Button>
+                                </Tooltip>
                             )}
-                            {editingId !== clip.id && isFilePath(clip.content) && (
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleReveal(clip.content);
-                                    }}
-                                    variant="outline"
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                    title="Reveal in File Explorer"
-                                >
-                                    <FolderOpenIcon size={16} weight="duotone" />
-                                    <span>Reveal</span>
-                                </Button>
+                            {editingId !== clip.id && meta.isFilePath && (
+                                <Tooltip text="Reveal in File Explorer">
+                                    <Button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleReveal(clip.content);
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <FolderOpenIcon size={16} weight="duotone" />
+                                    </Button>
+                                </Tooltip>
                             )}
-                            {editingId !== clip.id && isJson(clip.content) && (
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleFormatJson(clip.id, clip.content);
-                                    }}
-                                    variant="outline"
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                    title="Format JSON"
-                                >
-                                    <BracketsCurlyIcon size={16} weight="duotone" />
-                                    <span>Format JSON</span>
-                                </Button>
+                            {editingId !== clip.id && meta.isJson && (
+                                <Tooltip text="Format JSON">
+                                    <Button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleFormatJson(clip.id, clip.content);
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <BracketsCurlyIcon size={16} weight="duotone" />
+                                    </Button>
+                                </Tooltip>
                             )}
                             {!clip.content.startsWith('[FILE]:') && editingId !== clip.id && (
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setEditingId(clip.id);
-                                        setEditText(clip.content);
-                                    }}
-                                    variant="outline"
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                    title="Edit Clip"
-                                >
-                                    <EditIcon size={16} weight="duotone" />
-                                    <span>Edit</span>
-                                </Button>
+                                <Tooltip text="Edit Clip">
+                                    <Button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setEditingId(clip.id);
+                                            setEditText(clip.content);
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <EditIcon size={16} weight="duotone" />
+                                    </Button>
+                                </Tooltip>
                             )}
                             {sensitive && editingId !== clip.id && (
-                                <Button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        toggleMask(clip.id);
-                                    }}
-                                    variant="outline"
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                    title={isMasked ? "Show Content" : "Hide Content"}
-                                >
-                                    {isMasked ? (
-                                        <>
+                                <Tooltip text={isMasked ? "Show Content" : "Hide Content"}>
+                                    <Button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleMask(clip.id);
+                                        }}
+                                        variant="outline"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        {isMasked ? (
                                             <EyeIcon size={16} weight="duotone" />
-                                            <span>Show</span>
-                                        </>
-                                    ) : (
-                                        <>
+                                        ) : (
                                             <EyeSlashIcon size={16} weight="duotone" />
-                                            <span>Hide</span>
-                                        </>
-                                    )}
-                                </Button>
+                                        )}
+                                    </Button>
+                                </Tooltip>
                             )}
                             {editingId !== clip.id && (
-                                <Button
-                                    onClick={() => togglePin(clip.id, clip.pinned)}
-                                    variant={clip.pinned ? 'primary' : 'outline'}
-                                    semantic={clip.pinned ? 'warning' : 'default'}
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                >
-                                    <PushPinIcon size={16} weight={clip.pinned ? 'fill' : 'duotone'} />
-                                    <span>{clip.pinned ? 'Unpin' : 'Pin'}</span>
-                                </Button>
+                                <Tooltip text={clip.pinned ? 'Unpin' : 'Pin'}>
+                                    <Button
+                                        onClick={() => togglePin(clip.id, clip.pinned)}
+                                        variant={clip.pinned ? 'primary' : 'outline'}
+                                        semantic={clip.pinned ? 'warning' : 'default'}
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <PushPinIcon size={16} weight={clip.pinned ? 'fill' : 'duotone'} />
+                                    </Button>
+                                </Tooltip>
                             )}
                             {editingId !== clip.id && (
-                                <Button
-                                    onClick={() => deleteClip(clip.id)}
-                                    variant="outline"
-                                    semantic="danger"
-                                    size="sm"
-                                    className={styles.actionBtn}
-                                >
-                                    <TrashIcon size={16} weight="duotone" />
-                                    <span>Delete</span>
-                                </Button>
+                                <Tooltip text={clip.saved ? 'Unsave' : 'Save'}>
+                                    <Button
+                                        onClick={() => toggleSave(clip.id, clip.saved)}
+                                        variant={clip.saved ? 'primary' : 'outline'}
+                                        semantic={clip.saved ? 'success' : 'default'}
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <FloppyDiskIcon size={16} weight={clip.saved ? 'fill' : 'duotone'} />
+                                    </Button>
+                                </Tooltip>
+                            )}
+                            {editingId !== clip.id && (
+                                <Tooltip text="Delete">
+                                    <Button
+                                        onClick={() => deleteClip(clip.id)}
+                                        variant="outline"
+                                        semantic="danger"
+                                        size="sm"
+                                        className={styles.actionBtn}
+                                    >
+                                        <TrashIcon size={16} weight="duotone" />
+                                    </Button>
+                                </Tooltip>
                             )}
                         </div>
                         <small className={styles.date}>{formatDate(clip.createdAt)}</small>

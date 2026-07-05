@@ -47,7 +47,7 @@ pub fn register_hotkeys(db: Arc<Mutex<DB>>) {
 
             if id >= HK_PIN_1 && id <= HK_PIN_5 {
                 let db = db.lock().unwrap();
-                if let Ok(clips) = db.get_clips("") {
+                if let Ok((clips, _)) = db.get_clips("", None, None) {
                     let pinned: Vec<_> = clips.into_iter().filter(|c| c.pinned).collect();
                     if let Some(clip) = pinned.get((id - 1) as usize) {
                         if !clip.content.starts_with("[FILE]:") {

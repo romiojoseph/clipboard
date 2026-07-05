@@ -22,6 +22,7 @@ impl DB {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 content TEXT NOT NULL,
                 pinned INTEGER NOT NULL DEFAULT 0,
+                saved INTEGER NOT NULL DEFAULT 0,
                 tags TEXT NOT NULL DEFAULT '',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
@@ -29,14 +30,20 @@ impl DB {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );",
-        )
+        )?;
+        // Add `saved` column if it doesn't exist (migration for existing databases)
+        let _ = conn.execute("ALTER TABLE clips ADD COLUMN saved INTEGER NOT NULL DEFAULT 0", []);
+        // Index for ordering performance
+        let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_pinned_created ON clips(pinned DESC, created_at DESC)", []);
+        Ok(())
     }
 
     pub fn cleanup_unpinned_images(&self) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM clips WHERE pinned = 0 AND content LIKE '[FILE]:%'",
+            "DELETE FROM clips WHERE pinned = 0 AND saved = 0 AND content LIKE '[FILE]:%'",
             [],
         )?;
+        let _ = self.conn.execute("VACUUM", []);
         Ok(())
     }
 

@@ -4,6 +4,7 @@ import {
     UploadSimple as ImportIcon
 } from '@phosphor-icons/react';
 import Button from './Button';
+import Tooltip from './Tooltip';
 import styles from './ManualClipForm.module.css';
 
 type ManualClipFormProps = {
@@ -85,15 +86,16 @@ export default function ManualClipForm({ onAdd, apiBase, onShowAlert }: ManualCl
                     <span>Add</span>
                 </Button>
                 
+                <Tooltip text="Import Clips File">
                 <button 
                     type="button" 
                     onClick={triggerImport} 
                     disabled={loading} 
                     className={styles.iconImportBtn}
-                    title="Import Clips File"
                 >
                     <ImportIcon size={20} weight="duotone" />
                 </button>
+                </Tooltip>
             </div>
 
             <input

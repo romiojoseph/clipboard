@@ -1,4 +1,5 @@
 import Button from './Button';
+import Tooltip from './Tooltip';
 import styles from './AlertModal.module.css';
 
 type AlertModalProps = {
@@ -40,16 +41,20 @@ export default function AlertModal({
                 <p className={styles.message}>{message}</p>
                 <div className={styles.actions}>
                     {onCancel && (
+                        <Tooltip text={cancelLabel}>
                         <Button variant="outline" onClick={onCancel}>
                             {cancelLabel}
                         </Button>
+                        </Tooltip>
                     )}
+                    <Tooltip text={confirmLabel}>
                     <Button
                         semantic={type === 'error' ? 'danger' : type}
                         onClick={onConfirm}
                     >
                         {confirmLabel}
                     </Button>
+                    </Tooltip>
                 </div>
             </div>
         </div>

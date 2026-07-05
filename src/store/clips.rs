@@ -9,6 +9,7 @@ pub struct Clip {
     pub id: i64,
     pub content: String,
     pub pinned: bool,
+    pub saved: bool,
     pub tags: String,
     pub created_at: DateTime<Utc>,
 }
@@ -20,7 +21,7 @@ impl DB {
         }
         let tags = crate::sensitive::detect_tags(content);
         self.conn().execute(
-            "INSERT INTO clips (content, pinned, tags) VALUES (?1, 0, ?2)",
+            "INSERT INTO clips (content, pinned, saved, tags) VALUES (?1, 0, 0, ?2)",
             params![content, tags],
         )?;
         Ok(())
@@ -35,18 +36,28 @@ impl DB {
         Ok(())
     }
 
-    pub fn get_clips(&self, query: &str) -> Result<Vec<Clip>> {
-        // Use parameterized queries for all branches to prevent SQL injection.
+    pub fn get_clips(&self, query: &str, limit: Option<u32>, offset: Option<u32>) -> Result<(Vec<Clip>, i64)> {
         let trimmed = query.trim();
-        let like_pattern = if trimmed.is_empty() {
-            None
+        let like_pattern = if trimmed.is_empty() { None } else { Some(format!("%{}%", trimmed)) };
+
+        // Count query
+        let count_sql = if like_pattern.is_some() {
+            "SELECT COUNT(*) FROM clips WHERE content LIKE ?1 ESCAPE '\\'"
         } else {
-            Some(format!("%{}%", trimmed))
+            "SELECT COUNT(*) FROM clips"
         };
-        let sql = if like_pattern.is_some() {
-            "SELECT id, content, pinned, tags, created_at FROM clips WHERE content LIKE ?1 ESCAPE '\\' ORDER BY pinned DESC, created_at DESC"
+        let total: i64 = if let Some(ref pattern) = like_pattern {
+            let mut stmt = self.conn().prepare(count_sql)?;
+            stmt.query_row(params![pattern], |row| row.get(0))?
         } else {
-            "SELECT id, content, pinned, tags, created_at FROM clips ORDER BY pinned DESC, created_at DESC"
+            let mut stmt = self.conn().prepare(count_sql)?;
+            stmt.query_row([], |row| row.get(0))?
+        };
+
+        let sql = if like_pattern.is_some() {
+            "SELECT id, content, pinned, saved, tags, created_at FROM clips WHERE content LIKE ?1 ESCAPE '\\' ORDER BY pinned DESC, created_at DESC LIMIT ?2 OFFSET ?3"
+        } else {
+            "SELECT id, content, pinned, saved, tags, created_at FROM clips ORDER BY pinned DESC, created_at DESC LIMIT ?1 OFFSET ?2"
         };
         let mut stmt = self.conn().prepare(sql)?;
         let map_row = |row: &rusqlite::Row<'_>| {
@@ -54,15 +65,18 @@ impl DB {
                 id: row.get(0)?,
                 content: row.get(1)?,
                 pinned: row.get::<_, i32>(2)? == 1,
-                tags: row.get(3)?,
-                created_at: row.get(4)?,
+                saved: row.get::<_, i32>(3)? == 1,
+                tags: row.get(4)?,
+                created_at: row.get(5)?,
             })
         };
+        let lim = limit.unwrap_or(200) as i64;
+        let off = offset.unwrap_or(0) as i64;
         let rows: Vec<Clip> = if let Some(ref pattern) = like_pattern {
-            stmt.query_map(params![pattern], map_row)?
+            stmt.query_map(params![pattern, lim, off], map_row)?
                 .collect::<Result<Vec<_>>>()?  
         } else {
-            stmt.query_map([], map_row)?
+            stmt.query_map(params![lim, off], map_row)?
                 .collect::<Result<Vec<_>>>()?  
         };
         let clips = rows
@@ -76,7 +90,7 @@ impl DB {
                 }
             })
             .collect();
-        Ok(clips)
+        Ok((clips, total))
     }
 
     pub fn delete_clip(&self, id: i64) -> Result<()> {
@@ -109,8 +123,16 @@ impl DB {
         Ok(())
     }
 
+    pub fn toggle_save(&self, id: i64, saved: bool) -> Result<()> {
+        let v = if saved { 1 } else { 0 };
+        self.conn()
+            .execute("UPDATE clips SET saved = ?1 WHERE id = ?2", params![v, id])?;
+        Ok(())
+    }
+
     pub fn clear_unpinned_clips(&self) -> Result<()> {
-        self.conn().execute("DELETE FROM clips WHERE pinned = 0", [])?;
+        self.conn().execute("DELETE FROM clips WHERE pinned = 0 AND saved = 0", [])?;
+        let _ = self.conn().execute("VACUUM", []);
         Ok(())
     }
 

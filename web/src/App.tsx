@@ -13,7 +13,10 @@ import {
     PushPin as PushPinIcon,
     Export as ExportIcon,
     ArrowsMerge as MergeIcon,
-    WarningCircle as WarningCircleIcon
+    WarningCircle as WarningCircleIcon,
+    FloppyDisk as FloppyDiskIcon,
+    CaretLeft as CaretLeftIcon,
+    CaretRight as CaretRightIcon
 } from '@phosphor-icons/react';
 import SearchBar from './components/SearchBar';
 import ClipList from './components/ClipList';
@@ -21,6 +24,7 @@ import RecordingToggle from './components/RecordingToggle';
 import ManualClipForm from './components/ManualClipForm';
 import AlertModal from './components/AlertModal';
 import Button from './components/Button';
+import Tooltip from './components/Tooltip';
 import type { Clip } from './types';
 import { getTagIcon } from './utils/tagIcons';
 import styles from './App.module.css';
@@ -70,6 +74,10 @@ function App() {
     const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
     const [bulkTagDropdownOpen, setBulkTagDropdownOpen] = useState(false);
     const [addModalOpen, setAddModalOpen] = useState(false);
+    const [page, setPage] = useState(1);
+    const pageSize = 50;
+    const [totalCount, setTotalCount] = useState(0);
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
     const tagsButtonRef = useRef<HTMLButtonElement>(null);
     const [dropdownPosition, setDropdownPosition] = useState({ top: 0, right: 0 });
@@ -158,11 +166,15 @@ function App() {
         if (!isBackground) setLoading(true);
         setError(null);
         try {
-            const params = q ? `?q=${encodeURIComponent(q)}` : '';
-            const res = await fetch(`${apiBase}/clips${params}`, { signal });
+            const params = new URLSearchParams();
+            if (q) params.set('q', q);
+            params.set('limit', String(pageSize));
+            params.set('offset', String((page - 1) * pageSize));
+            const res = await fetch(`${apiBase}/clips?${params}`, { signal });
             if (!res.ok) throw new Error('Failed to load clips');
             const data = await res.json();
-            setClips(data || []);
+            setClips(data.clips || []);
+            setTotalCount(data.total || 0);
             if (!isBackground) {
                 setSelectedIds([]);
             }
@@ -217,8 +229,8 @@ function App() {
 
     const handleClearAll = async () => {
         showConfirm(
-            'Clear All Unpinned',
-            'Clear all unpinned clips? Pinned clips will be kept.',
+            'Clear All Unsaved',
+            'Clear all unsaved clips? Pinned and saved clips will be kept.',
             'warning',
             async () => {
                 try {
@@ -259,6 +271,11 @@ function App() {
         fetchSettings();
     }, []);
 
+    // Reset to page 1 when search query changes
+    useEffect(() => {
+        setPage(1);
+    }, [query]);
+
     useEffect(() => {
         fetchClips(query, false);
 
@@ -273,7 +290,7 @@ function App() {
             clearInterval(interval);
             abortController.abort();
         };
-    }, [query]);
+    }, [query, page]);
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -381,6 +398,28 @@ function App() {
             showAlert('Success', `Toggled pin for ${selectedIds.length} clip(s).`, 'success');
         } catch (err) {
             showAlert('Error', 'Bulk pin failed.', 'error');
+        }
+    };
+
+    const bulkSave = async () => {
+        if (!selectedIds.length) return;
+
+        try {
+            await Promise.allSettled(
+                selectedIds.map((id) => {
+                    const clip = clips.find((c) => c.id === id);
+                    if (!clip) return Promise.resolve();
+                    return fetch(`${apiBase}/clips/${id}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ saved: !clip.saved }),
+                    });
+                })
+            );
+            updateClips();
+            showAlert('Success', `Toggled save for ${selectedIds.length} clip(s).`, 'success');
+        } catch (err) {
+            showAlert('Error', 'Bulk save failed.', 'error');
         }
     };
 
@@ -518,28 +557,32 @@ function App() {
                     <RecordingToggle recording={recording} onToggle={toggleRecording} />
                 </div>
                 <div className={styles.tagFilterList}>
-                    <button
-                        className={`${styles.tagFilterBtn} ${selectedTagFilter === null ? styles.tagFilterBtnActive : ''}`}
-                        onClick={() => setSelectedTagFilter(null)}
-                    >
-                        <TagIcon size={16} weight="duotone" />
-                        <span>All Tags</span>
-                        <span className={styles.tagFilterCount}>{clips.length}</span>
-                    </button>
+                    <Tooltip text="Show all clips">
+                        <button
+                            className={`${styles.tagFilterBtn} ${selectedTagFilter === null ? styles.tagFilterBtnActive : ''}`}
+                            onClick={() => setSelectedTagFilter(null)}
+                        >
+                            <TagIcon size={16} weight="duotone" />
+                            <span>All Tags</span>
+                            <span className={styles.tagFilterCount}>{totalCount}</span>
+                        </button>
+                    </Tooltip>
                     {AVAILABLE_TAGS.map((tag) => {
                         const count = tagCounts[tag] || 0;
                         if (count === 0) return null;
                         const TagIconComponent = getTagIcon(tag);
                         return (
-                            <button
-                                key={tag}
-                                className={`${styles.tagFilterBtn} ${selectedTagFilter === tag ? styles.tagFilterBtnActive : ''}`}
-                                onClick={() => setSelectedTagFilter(tag)}
-                            >
-                                <TagIconComponent size={16} weight={selectedTagFilter === tag ? 'fill' : 'duotone'} />
-                                <span>{tag}</span>
-                                <span className={styles.tagFilterCount}>{count}</span>
-                            </button>
+                            <Tooltip key={tag} text={`Filter by ${tag}`}>
+                                <button
+                                    key={tag}
+                                    className={`${styles.tagFilterBtn} ${selectedTagFilter === tag ? styles.tagFilterBtnActive : ''}`}
+                                    onClick={() => setSelectedTagFilter(tag)}
+                                >
+                                    <TagIconComponent size={16} weight={selectedTagFilter === tag ? 'fill' : 'duotone'} />
+                                    <span>{tag}</span>
+                                    <span className={styles.tagFilterCount}>{count}</span>
+                                </button>
+                            </Tooltip>
                         );
                     })}
                 </div>
@@ -560,6 +603,31 @@ function App() {
                         onShowAlert={showAlert}
                         onShowConfirm={showConfirm}
                     />
+                    {totalPages > 1 && (
+                        <div className={styles.pagination}>
+                            <Tooltip text="Previous page">
+                                <button
+                                    className={styles.pageBtn}
+                                    disabled={page <= 1}
+                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                >
+                                    <CaretLeftIcon size={16} weight="bold" />
+                                </button>
+                            </Tooltip>
+                            <span className={styles.pageInfo}>
+                                {page} / {totalPages}
+                            </span>
+                            <Tooltip text="Next page">
+                                <button
+                                    className={styles.pageBtn}
+                                    disabled={page >= totalPages}
+                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                >
+                                    <CaretRightIcon size={16} weight="bold" />
+                                </button>
+                            </Tooltip>
+                        </div>
+                    )}
                 </main>
             </div>
 
@@ -569,14 +637,18 @@ function App() {
                 <div className={styles.rightPanelScroll}>
                     {/* Add Clip + Clear row */}
                     <div className={styles.topActionsRow}>
-                        <Button onClick={() => setAddModalOpen(true)} variant="primary" className={styles.addClipBtn}>
-                            <PlusIcon size={16} weight="bold" />
-                            <span>Add Clip</span>
-                        </Button>
-                        <Button onClick={handleClearAll} variant="outline" semantic="default" className={styles.clearBtn}>
-                            <TrashIcon size={16} weight="duotone" />
-                            <span>Clear All</span>
-                        </Button>
+                        <Tooltip text="Add a new clip manually">
+                            <Button onClick={() => setAddModalOpen(true)} variant="primary" className={styles.addClipBtn}>
+                                <PlusIcon size={16} weight="bold" />
+                                <span>Add Clip</span>
+                            </Button>
+                        </Tooltip>
+                        <Tooltip text="Remove all unsaved clips">
+                            <Button onClick={handleClearAll} variant="outline" semantic="default" className={styles.clearBtn}>
+                                <TrashIcon size={16} weight="duotone" />
+                                <span>Clear All</span>
+                            </Button>
+                        </Tooltip>
                     </div>
 
                     <div className={styles.panelDivider} />
@@ -587,13 +659,15 @@ function App() {
                     {/* Sort */}
                     <div className={styles.rightPanelGroup}>
                         <div className={styles.dropdownWrapper}>
-                            <button
-                                className={styles.sortTriggerBtn}
-                                onClick={() => setSortDropdownOpen(!sortDropdownOpen)}
-                            >
-                                <span>{sortLabels[sortBy]}</span>
-                                <CaretDownIcon size={16} weight="bold" />
-                            </button>
+                            <Tooltip text="Change sort order">
+                                <button
+                                    className={styles.sortTriggerBtn}
+                                    onClick={() => setSortDropdownOpen(!sortDropdownOpen)}
+                                >
+                                    <span>{sortLabels[sortBy]}</span>
+                                    <CaretDownIcon size={16} weight="bold" />
+                                </button>
+                            </Tooltip>
                             {sortDropdownOpen && (
                                 <>
                                     <div className={styles.dropdownOverlay} onClick={() => setSortDropdownOpen(false)} />
@@ -619,49 +693,64 @@ function App() {
                     {/* Selection Manager */}
                     <div className={styles.rightPanelGroup}>
                         <div className={styles.selectionManagerBox}>
-                            <button onClick={selectAll} className={styles.selectAllBtn}>
-                                {selectedIds.length === filteredClips.length && filteredClips.length > 0 ? (
-                                    <CheckSquareIcon size={20} weight="fill" className={styles.selectIcon} />
-                                ) : (
-                                    <SquareIcon size={20} weight="duotone" className={styles.selectIcon} />
-                                )}
-                                <span className={styles.selectAllText}>
-                                    Select All ({selectedIds.length}/{filteredClips.length})
-                                </span>
-                            </button>
+                            <Tooltip text="Select or deselect all visible clips">
+                                <button onClick={selectAll} className={styles.selectAllBtn}>
+                                    {selectedIds.length === filteredClips.length && filteredClips.length > 0 ? (
+                                        <CheckSquareIcon size={20} weight="fill" className={styles.selectIcon} />
+                                    ) : (
+                                        <SquareIcon size={20} weight="duotone" className={styles.selectIcon} />
+                                    )}
+                                    <span className={styles.selectAllText}>
+                                        Select All ({selectedIds.length}/{filteredClips.length})
+                                    </span>
+                                </button>
+                            </Tooltip>
 
                             <div className={styles.selectionActionsStack}>
-                                <button
-                                    onClick={bulkCopy}
-                                    disabled={selectedIds.length === 0}
-                                    className={styles.selectionActionBtn}
-                                    title="Copy Selected"
-                                >
-                                    <CopyIcon size={18} weight="duotone" />
-                                    <span>Copy</span>
-                                </button>
-                                <button
-                                    onClick={bulkPin}
-                                    disabled={selectedIds.length === 0}
-                                    className={styles.selectionActionBtn}
-                                    title="Toggle Pin Selected"
-                                >
-                                    <PushPinIcon size={18} weight="duotone" />
-                                    <span>Pin</span>
-                                </button>
+                                <Tooltip text="Copy Selected">
+                                    <button
+                                        onClick={bulkCopy}
+                                        disabled={selectedIds.length === 0}
+                                        className={styles.selectionActionBtn}
+                                    >
+                                        <CopyIcon size={18} weight="duotone" />
+                                        <span>Copy</span>
+                                    </button>
+                                </Tooltip>
+                                <Tooltip text="Toggle Pin Selected">
+                                    <button
+                                        onClick={bulkPin}
+                                        disabled={selectedIds.length === 0}
+                                        className={styles.selectionActionBtn}
+                                    >
+                                        <PushPinIcon size={18} weight="duotone" />
+                                        <span>Pin</span>
+                                    </button>
+                                </Tooltip>
+                                <Tooltip text="Toggle Save Selected">
+                                    <button
+                                        onClick={bulkSave}
+                                        disabled={selectedIds.length === 0}
+                                        className={styles.selectionActionBtn}
+                                    >
+                                        <FloppyDiskIcon size={18} weight="duotone" />
+                                        <span>Save</span>
+                                    </button>
+                                </Tooltip>
 
                                 {/* Bulk Tags Menu */}
                                 <div className={styles.bulkTagWrapper}>
-                                    <button
-                                        ref={tagsButtonRef}
-                                        onClick={handleToggleBulkTagMenu}
-                                        disabled={selectedIds.length === 0}
-                                        className={styles.selectionActionBtn}
-                                        title="Assign Tags to Selected"
-                                    >
-                                        <TagIcon size={18} weight="duotone" />
-                                        <span>Tags</span>
-                                    </button>
+                                    <Tooltip text="Assign Tags to Selected">
+                                        <button
+                                            ref={tagsButtonRef}
+                                            onClick={handleToggleBulkTagMenu}
+                                            disabled={selectedIds.length === 0}
+                                            className={styles.selectionActionBtn}
+                                        >
+                                            <TagIcon size={18} weight="duotone" />
+                                            <span>Tags</span>
+                                        </button>
+                                    </Tooltip>
                                     {bulkTagDropdownOpen && selectedIds.length > 0 && (
                                         <>
                                             <div
@@ -700,68 +789,93 @@ function App() {
                                                     })}
                                                 </div>
                                                 <div className={styles.bulkTagDropdownFooter}>
-                                                    <button
-                                                        className={styles.bulkTagFooterBtnOk}
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            saveBulkTags();
-                                                        }}
-                                                    >
-                                                        OK
-                                                    </button>
-                                                    <button
-                                                        className={styles.bulkTagFooterBtnCancel}
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setBulkTagDropdownOpen(false);
-                                                        }}
-                                                    >
-                                                        Cancel
-                                                    </button>
+                                                    <Tooltip text="Apply tag changes">
+                                                        <button
+                                                            className={styles.bulkTagFooterBtnOk}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                saveBulkTags();
+                                                            }}
+                                                        >
+                                                            OK
+                                                        </button>
+                                                    </Tooltip>
+                                                    <Tooltip text="Discard tag changes">
+                                                        <button
+                                                            className={styles.bulkTagFooterBtnCancel}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setBulkTagDropdownOpen(false);
+                                                            }}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                    </Tooltip>
                                                 </div>
                                             </div>
                                         </>
                                     )}
                                 </div>
 
-                                <button
-                                    onClick={bulkExport}
-                                    disabled={selectedIds.length === 0}
-                                    className={styles.selectionActionBtn}
-                                    title="Export Selected"
-                                >
-                                    <ExportIcon size={18} weight="duotone" />
-                                    <span>Export</span>
-                                </button>
-                                <button
-                                    onClick={bulkMerge}
-                                    disabled={selectedIds.length < 2}
-                                    className={styles.selectionActionBtn}
-                                    title="Merge into one clip"
-                                >
-                                    <MergeIcon size={18} weight="duotone" />
-                                    <span>Merge</span>
-                                </button>
-                                <button
-                                    onClick={bulkDelete}
-                                    disabled={selectedIds.length === 0}
-                                    className={`${styles.selectionActionBtn} ${selectedIds.length > 0 ? styles.selectionActionBtnDanger : ''}`}
-                                    title="Delete Selected"
-                                >
-                                    <TrashIcon size={18} weight="duotone" />
-                                    <span>Delete</span>
-                                </button>
+                                <Tooltip text="Export Selected">
+                                    <button
+                                        onClick={bulkExport}
+                                        disabled={selectedIds.length === 0}
+                                        className={styles.selectionActionBtn}
+                                    >
+                                        <ExportIcon size={18} weight="duotone" />
+                                        <span>Export</span>
+                                    </button>
+                                </Tooltip>
+                                <Tooltip text="Merge into one clip">
+                                    <button
+                                        onClick={bulkMerge}
+                                        disabled={selectedIds.length < 2}
+                                        className={styles.selectionActionBtn}
+                                    >
+                                        <MergeIcon size={18} weight="duotone" />
+                                        <span>Merge</span>
+                                    </button>
+                                </Tooltip>
+                                <Tooltip text="Delete Selected">
+                                    <button
+                                        onClick={bulkDelete}
+                                        disabled={selectedIds.length === 0}
+                                        className={`${styles.selectionActionBtn} ${selectedIds.length > 0 ? styles.selectionActionBtnDanger : ''}`}
+                                    >
+                                        <TrashIcon size={18} weight="duotone" />
+                                        <span>Delete</span>
+                                    </button>
+                                </Tooltip>
                             </div>
                         </div>
                     </div>
 
                 </div>{/* end rightPanelScroll */}
 
+                {/* Open Source Banner */}
+                <div className={styles.ossBanner}>
+                    <div className={styles.ossText}>
+                        <span className={styles.ossHeading}>Clipboard v1.1.0</span>
+                        <span className={styles.ossDesc}>This app is free & open source. Please read the readme before using.</span>
+                    </div>
+                    <a
+                        href="https://github.com/romiojoseph/clipboard"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.ossBtn}
+                    >
+                        Check for Updates
+                    </a>
+                </div>
+
                 {/* Shutdown — pinned to bottom */}
-                <Button onClick={handleShutdown} variant="outline" semantic="danger" title="Shutdown Application" className={styles.shutdownBtn}>
-                    <PowerIcon size={20} weight="duotone" />
-                    <span>Shutdown</span>
-                </Button>
+                <Tooltip text="Shutdown Application">
+                    <Button onClick={handleShutdown} variant="outline" semantic="danger" className={styles.shutdownBtn}>
+                        <PowerIcon size={20} weight="duotone" />
+                        <span>Shutdown</span>
+                    </Button>
+                </Tooltip>
             </aside>
 
             {/* Add Manual Clip Modal */}
@@ -771,7 +885,9 @@ function App() {
                     <div className={styles.modalContent}>
                         <div className={styles.modalHeader}>
                             <h2>Add Clip Manually</h2>
-                            <button className={styles.modalCloseBtn} onClick={() => setAddModalOpen(false)}>&times;</button>
+                            <Tooltip text="Close">
+                                <button className={styles.modalCloseBtn} onClick={() => setAddModalOpen(false)}>&times;</button>
+                            </Tooltip>
                         </div>
                         <div className={styles.modalBody}>
                             <ManualClipForm onAdd={handleAddClip} apiBase={apiBase} onShowAlert={showAlert} />

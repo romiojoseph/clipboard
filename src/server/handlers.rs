@@ -76,8 +76,16 @@ pub async fn handle_clips_get(
 ) -> impl IntoResponse {
     let db = db.lock().unwrap();
     let query = params.get("q").map(String::as_str).unwrap_or("");
-    match db.get_clips(query) {
-        Ok(clips) => Json(clips).into_response(),
+    let limit = params.get("limit").and_then(|v| v.parse::<u32>().ok());
+    let offset = params.get("offset").and_then(|v| v.parse::<u32>().ok());
+    match db.get_clips(query, limit, offset) {
+        Ok((clips, total)) => Json(serde_json::json!({
+            "clips": clips,
+            "total": total,
+            "limit": limit.unwrap_or(200),
+            "offset": offset.unwrap_or(0),
+        }))
+        .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"error": e.to_string()})),
@@ -141,6 +149,7 @@ pub async fn handle_clip_delete(
 #[derive(Deserialize)]
 pub struct PatchClipPayload {
     pinned: Option<bool>,
+    saved: Option<bool>,
     tags: Option<String>,
     content: Option<String>,
 }
@@ -153,6 +162,15 @@ pub async fn handle_clip_patch(
     let db = db.lock().unwrap();
     if let Some(pinned) = payload.pinned {
         if let Err(e) = db.toggle_pin(id, pinned) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    }
+    if let Some(saved) = payload.saved {
+        if let Err(e) = db.toggle_save(id, saved) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({"error": e.to_string()})),
@@ -220,8 +238,8 @@ pub async fn handle_export(
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let db = db.lock().unwrap();
-    let clips = match db.get_clips("") {
-        Ok(c) => c,
+    let clips = match db.get_clips("", None, None) {
+        Ok((c, _)) => c,
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,

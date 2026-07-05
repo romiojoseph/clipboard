@@ -2,6 +2,7 @@ export type Clip = {
     id: number;
     content: string;
     pinned: boolean;
+    saved: boolean;
     tags?: string;
     createdAt: string;
 };
