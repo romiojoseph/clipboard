@@ -117,7 +117,7 @@ fn main() {
                 ClickType::Left | ClickType::Double => {
                     windows_utils::open_app_window("http://127.0.0.1:1947");
                 }
-                _ => {}
+                ClickType::Right => {}
             }
         }
     });

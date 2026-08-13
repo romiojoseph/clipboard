@@ -27,6 +27,8 @@ import {
     FolderOpenIcon,
     Tag,
     TerminalWindow,
+    TextAaIcon,
+    GitCommitIcon,
 } from '@phosphor-icons/react';
 import type { Icon } from '@phosphor-icons/react';
 
@@ -58,6 +60,8 @@ export const TAG_ICONS: Record<string, Icon> = {
     Receipts: Receipt,
     Paths: FolderOpenIcon,
     Commands: TerminalWindow,
+    Git: GitCommitIcon,
+    Prompts: TextAaIcon,
 };
 
 /** Returns the icon component for a tag, falling back to the generic Tag icon. */

@@ -12,4 +12,18 @@ export default defineConfig({
             },
         },
     },
+    build: {
+        // Keep large syntax-highlighting/icon dependencies out of the main bundle.
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    groups: [
+                        { name: 'highlight', test: /highlight\.js/ },
+                        { name: 'icons', test: /@phosphor-icons/ },
+                        { name: 'react', test: /node_modules[\\/]react(?:-dom)?[\\/]/ },
+                    ],
+                },
+            },
+        },
+    },
 });

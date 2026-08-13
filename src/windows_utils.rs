@@ -3,9 +3,6 @@ use std::os::windows::ffi::OsStrExt;
 use std::thread::sleep;
 use std::time::Duration;
 use windows::core::PCWSTR;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    keybd_event, KEYBD_EVENT_FLAGS, VK_CONTROL, VK_V,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, PostMessageW, SetForegroundWindow, ShowWindow, SW_MAXIMIZE, WM_CLOSE,
 };
@@ -43,15 +40,6 @@ fn bring_window_to_front() -> bool {
         ShowWindow(hwnd, SW_MAXIMIZE);
         SetForegroundWindow(hwnd);
         true
-    }
-}
-
-pub fn paste_active_window() {
-    unsafe {
-        keybd_event(VK_CONTROL.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
-        keybd_event(VK_V.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
-        keybd_event(VK_V.0 as u8, 0, KEYBD_EVENT_FLAGS(2), 0);
-        keybd_event(VK_CONTROL.0 as u8, 0, KEYBD_EVENT_FLAGS(2), 0);
     }
 }
 

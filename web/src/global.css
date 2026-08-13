@@ -38,10 +38,10 @@
     --neutral-13: #ffffff;
 
     /* semantic success (green) */
-    --success-light: #d1fae5;
-    --success-base: #10b981;
-    --success-hover: #059669;
-    --success-dark: #064e3b;
+    --success-light: #d9fff4;
+    --success-base: #0affd2;
+    --success-hover: #1ed7b1;
+    --success-dark: #193830;
 
     /* semantic warning (amber) */
     --warning-light: #fef3c7;

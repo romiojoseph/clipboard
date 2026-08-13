@@ -1,6 +1,35 @@
 import { useMemo, useState } from 'react';
-import hljs from 'highlight.js';
+import hljs from 'highlight.js/lib/core';
+import bash from 'highlight.js/lib/languages/bash';
+import css from 'highlight.js/lib/languages/css';
+import dart from 'highlight.js/lib/languages/dart';
+import go from 'highlight.js/lib/languages/go';
+import javascript from 'highlight.js/lib/languages/javascript';
+import json from 'highlight.js/lib/languages/json';
+import kotlin from 'highlight.js/lib/languages/kotlin';
+import markdown from 'highlight.js/lib/languages/markdown';
+import python from 'highlight.js/lib/languages/python';
+import rust from 'highlight.js/lib/languages/rust';
+import sql from 'highlight.js/lib/languages/sql';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xml from 'highlight.js/lib/languages/xml';
 import 'highlight.js/styles/github-dark.css';
+
+hljs.registerLanguage('bash', bash);
+hljs.registerLanguage('css', css);
+hljs.registerLanguage('dart', dart);
+hljs.registerLanguage('go', go);
+hljs.registerLanguage('javascript', javascript);
+hljs.registerLanguage('json', json);
+hljs.registerLanguage('kotlin', kotlin);
+hljs.registerLanguage('markdown', markdown);
+hljs.registerLanguage('python', python);
+hljs.registerLanguage('rust', rust);
+hljs.registerLanguage('sql', sql);
+hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('xml', xml);
+hljs.registerAliases(['js', 'jsx'], { languageName: 'javascript' });
+hljs.registerAliases(['ts', 'tsx'], { languageName: 'typescript' });
 import {
     PushPin as PushPinIcon,
     Trash as TrashIcon,
@@ -19,7 +48,7 @@ import {
     FolderOpen as FolderOpenIcon,
     BracketsCurly as BracketsCurlyIcon,
     XIcon,
-    FloppyDisk as FloppyDiskIcon
+    CheckCircleIcon
 } from '@phosphor-icons/react';
 import type { Clip } from '../types';
 import Button from './Button';
@@ -393,57 +422,57 @@ export default function ClipList({
                                     />
                                     <div className={styles.editActions}>
                                         <Tooltip text="Save changes">
-                                        <Button onClick={() => handleSaveEdit(clip.id)} size="sm" variant="primary">
-                                            Save
-                                        </Button>
+                                            <Button onClick={() => handleSaveEdit(clip.id)} size="sm" variant="primary">
+                                                Save
+                                            </Button>
                                         </Tooltip>
                                         <Tooltip text="Cancel editing">
-                                        <Button onClick={() => setEditingId(null)} size="sm" variant="outline">
-                                            Cancel
-                                        </Button>
+                                            <Button onClick={() => setEditingId(null)} size="sm" variant="outline">
+                                                Cancel
+                                            </Button>
                                         </Tooltip>
                                     </div>
                                 </div>
                             ) : (
                                 <>
                                     <Tooltip text={clip.content.startsWith('[FILE]:') ? 'Copy image to clipboard' : 'Click to copy'}>
-                                    <div onClick={() => copyToClipboard(clip.content)} style={{ cursor: 'pointer' }}>
-                                        {clip.content.startsWith('[FILE]:') ? (
-                                            (() => {
-                                                const filePath = clip.content.substring(7);
-                                                return (
-                                                    <div className={styles.imagePreviewContainer}>
-                                                        <img
-                                                            src={`${apiBase}/view-image?path=${encodeURIComponent(filePath)}`}
-                                                            alt="Screenshot"
-                                                            className={styles.imagePreview}
-                                                            loading="lazy"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                copyImageToClipboard(filePath);
-                                                            }}
-                                                        />
-                                                        <div className={styles.filePathLabel} title={filePath}>
-                                                            <FileImageIcon size={18} weight="duotone" />
-                                                            <span>{filePath.split(/[\\/]/).pop()}</span>
+                                        <div onClick={() => copyToClipboard(clip.content)} style={{ cursor: 'pointer' }}>
+                                            {clip.content.startsWith('[FILE]:') ? (
+                                                (() => {
+                                                    const filePath = clip.content.substring(7);
+                                                    return (
+                                                        <div className={styles.imagePreviewContainer}>
+                                                            <img
+                                                                src={`${apiBase}/view-image?path=${encodeURIComponent(filePath)}`}
+                                                                alt="Screenshot"
+                                                                className={styles.imagePreview}
+                                                                loading="lazy"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    copyImageToClipboard(filePath);
+                                                                }}
+                                                            />
+                                                            <div className={styles.filePathLabel} title={filePath}>
+                                                                <FileImageIcon size={18} weight="duotone" />
+                                                                <span>{filePath.split(/[\\/]/).pop()}</span>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                );
-                                            })()
-                                        ) : meta.isCode && !isMasked ? (
-                                            <CodeBlock content={clip.content} />
-                                        ) : (
-                                            <p className={styles.contentText}>
-                                                {meta.isColor && !isMasked && (
-                                                    <span
-                                                        className={styles.colorSwatch}
-                                                        style={{ backgroundColor: clip.content.trim() }}
-                                                    />
-                                                )}
-                                                {isMasked ? '•••••••••••••••• (Masked)' : clip.content}
-                                            </p>
-                                        )}
-                                    </div>
+                                                    );
+                                                })()
+                                            ) : meta.isCode && !isMasked ? (
+                                                <CodeBlock content={clip.content} />
+                                            ) : (
+                                                <p className={styles.contentText}>
+                                                    {meta.isColor && !isMasked && (
+                                                        <span
+                                                            className={styles.colorSwatch}
+                                                            style={{ backgroundColor: clip.content.trim() }}
+                                                        />
+                                                    )}
+                                                    {isMasked ? '•••••••••••••••• (Masked)' : clip.content}
+                                                </p>
+                                            )}
+                                        </div>
                                     </Tooltip>
                                 </>
                             )}
@@ -454,30 +483,30 @@ export default function ClipList({
                                     <TagIcon size={12} weight="duotone" />
                                     <span>{tag}</span>
                                     <Tooltip text={`Remove ${tag}`}>
-                                    <button
-                                        className={styles.removeTagBtn}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleRemoveTag(clip, tag);
-                                        }}
-                                    >
-                                        <XIcon size={12} weight="bold" />
-                                    </button>
+                                        <button
+                                            className={styles.removeTagBtn}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleRemoveTag(clip, tag);
+                                            }}
+                                        >
+                                            <XIcon size={12} weight="bold" />
+                                        </button>
                                     </Tooltip>
                                 </span>
                             ))}
                             <div className={styles.tagSelectorWrapper}>
                                 <Tooltip text="Add a tag to this clip">
-                                <button
-                                    className={styles.addTagButton}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setActiveTagMenuId(activeTagMenuId === clip.id ? null : clip.id);
-                                    }}
-                                >
-                                    <PlusIcon size={12} weight="bold" />
-                                    <span>Tag</span>
-                                </button>
+                                    <button
+                                        className={styles.addTagButton}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setActiveTagMenuId(activeTagMenuId === clip.id ? null : clip.id);
+                                        }}
+                                    >
+                                        <PlusIcon size={12} weight="bold" />
+                                        <span>Tag</span>
+                                    </button>
                                 </Tooltip>
                                 {activeTagMenuId === clip.id && (
                                     <>
@@ -515,7 +544,7 @@ export default function ClipList({
                                 )}
                             </div>
                         </div>
-                         <div className={styles.actions}>
+                        <div className={styles.actions}>
                             <Tooltip text="Select clip">
                                 <Button
                                     onClick={() => toggleSelection(clip.id)}
@@ -539,7 +568,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <ArrowSquareOutIcon size={16} weight="duotone" />
+                                        <ArrowSquareOutIcon size={20} weight="duotone" />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -554,7 +583,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <FolderOpenIcon size={16} weight="duotone" />
+                                        <FolderOpenIcon size={20} weight="duotone" />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -569,7 +598,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <BracketsCurlyIcon size={16} weight="duotone" />
+                                        <BracketsCurlyIcon size={20} weight="duotone" />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -585,7 +614,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <EditIcon size={16} weight="duotone" />
+                                        <EditIcon size={20} weight="duotone" />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -601,9 +630,9 @@ export default function ClipList({
                                         className={styles.actionBtn}
                                     >
                                         {isMasked ? (
-                                            <EyeIcon size={16} weight="duotone" />
+                                            <EyeIcon size={20} weight="duotone" />
                                         ) : (
-                                            <EyeSlashIcon size={16} weight="duotone" />
+                                            <EyeSlashIcon size={20} weight="duotone" />
                                         )}
                                     </Button>
                                 </Tooltip>
@@ -617,7 +646,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <PushPinIcon size={16} weight={clip.pinned ? 'fill' : 'duotone'} />
+                                        <PushPinIcon size={20} weight={clip.pinned ? 'fill' : 'duotone'} />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -630,7 +659,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <FloppyDiskIcon size={16} weight={clip.saved ? 'fill' : 'duotone'} />
+                                        <CheckCircleIcon size={20} weight={clip.saved ? 'fill' : 'duotone'} />
                                     </Button>
                                 </Tooltip>
                             )}
@@ -643,7 +672,7 @@ export default function ClipList({
                                         size="sm"
                                         className={styles.actionBtn}
                                     >
-                                        <TrashIcon size={16} weight="duotone" />
+                                        <TrashIcon size={20} weight="duotone" />
                                     </Button>
                                 </Tooltip>
                             )}

@@ -3,12 +3,12 @@ fn main() {
         let mut res = winres::WindowsResource::new();
         res.set_icon("web/public/icon.ico");
         res.set("FileDescription", "Clipboard Manager");
-        res.set("FileVersion", "1.1.0");
+        res.set("FileVersion", "1.2.0");
         res.set("InternalName", "Clipboard");
         res.set("LegalCopyright", "Copyright © 2026 Romio Joseph");
-        res.set("OriginalFilename", "clipboard.exe");
+        res.set("OriginalFilename", "Clipboard.exe");
         res.set("ProductName", "Clipboard");
-        res.set("ProductVersion", "1.1.0");
+        res.set("ProductVersion", "1.2.0");
         res.set("CompanyName", "Instances");
         res.compile().unwrap();
     }

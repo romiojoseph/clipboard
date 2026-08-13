@@ -57,9 +57,9 @@
 }
 
 .outline:hover:not(:disabled) {
-    background: var(--neutral-3);
+    background: var(--neutral-4);
     color: var(--neutral-12);
-    border-color: var(--neutral-5);
+    border-color: var(--neutral-6);
 }
 
 /* Ghost Variant */

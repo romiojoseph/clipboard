@@ -20,7 +20,7 @@ I haven't shared the binary file with this repo, especially because it is vibe-c
 - Sort and filter to manage your clip feed.
 - Manually add clips or import from .txt or .md files.
 - Toggle the app on or off from settings.
-- Right-click the tray icon to quickly access recent clips or toggle the app.
+- Right-click the tray icon for quick access to recent, saved, pinned, and tagged clips, or to toggle the app.
 - Clear All removes all unpinned clips from the feed.
 - To quickly open the window (only when the tray icon is active) press `Ctrl + Alt + (backtick)`
 - Closing the window won't quit the app, it minimizes to the tray and runs as a background process. Last checked, it uses under 10 MB of RAM.

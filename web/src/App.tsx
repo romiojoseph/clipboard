@@ -14,7 +14,7 @@ import {
     Export as ExportIcon,
     ArrowsMerge as MergeIcon,
     WarningCircle as WarningCircleIcon,
-    FloppyDisk as FloppyDiskIcon,
+    CheckCircleIcon,
     CaretLeft as CaretLeftIcon,
     CaretRight as CaretRightIcon
 } from '@phosphor-icons/react';
@@ -58,7 +58,9 @@ export const AVAILABLE_TAGS = [
     'Receipts',
     'Paths',
     'Commands',
-];
+    'Git',
+    'Prompts'
+].sort((a, b) => a.localeCompare(b));
 
 const apiBase = '/api';
 
@@ -733,7 +735,7 @@ function App() {
                                         disabled={selectedIds.length === 0}
                                         className={styles.selectionActionBtn}
                                     >
-                                        <FloppyDiskIcon size={18} weight="duotone" />
+                                        <CheckCircleIcon size={18} weight="duotone" />
                                         <span>Save</span>
                                     </button>
                                 </Tooltip>
@@ -856,7 +858,7 @@ function App() {
                 {/* Open Source Banner */}
                 <div className={styles.ossBanner}>
                     <div className={styles.ossText}>
-                        <span className={styles.ossHeading}>Clipboard v1.1.0</span>
+                        <span className={styles.ossHeading}>Clipboard v1.2.0</span>
                         <span className={styles.ossDesc}>This app is free & open source. Please read the readme before using.</span>
                     </div>
                     <a

@@ -87,7 +87,7 @@
 
 .tagFilterBtnActive {
     background: var(--primary-dark);
-    color: var(--primary-accent);
+    color: var(--primary-light);
     font-weight: 600;
 }
 
@@ -313,8 +313,8 @@
 
 .selectionActionsStack {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    grid-template-columns: 1fr;
+    gap: 6px;
 }
 
 .selectionActionBtn {
@@ -322,7 +322,7 @@
     align-items: center;
     justify-content: flex-start;
     gap: 8px;
-    padding: 8px 12px;
+    padding: 10px 14px;
     background: var(--neutral-4);
     border: 1px solid var(--neutral-5);
     border-radius: 16px;
