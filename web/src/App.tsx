@@ -858,7 +858,7 @@ function App() {
                 {/* Open Source Banner */}
                 <div className={styles.ossBanner}>
                     <div className={styles.ossText}>
-                        <span className={styles.ossHeading}>Clipboard v1.2.0</span>
+                        <span className={styles.ossHeading}>Clipboard v1.2.1</span>
                         <span className={styles.ossDesc}>This app is free & open source. Please read the readme before using.</span>
                     </div>
                     <a
