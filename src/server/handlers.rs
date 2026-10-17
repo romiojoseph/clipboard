@@ -3,78 +3,39 @@ use crate::store::db::DB;
 use axum::{
     body::Body,
     extract::{Extension, Path, Query},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Response},
 };
-use rust_embed::RustEmbed;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-#[derive(RustEmbed)]
-#[folder = "web/dist"]
-struct Asset;
+pub async fn static_handler() -> impl IntoResponse {
+    (StatusCode::NOT_FOUND, "UI running via Flutter desktop app.")
+}
 
-pub async fn static_handler(uri: axum::http::Uri) -> impl IntoResponse {
-    let path = uri.path().trim_start_matches('/');
-    // Normalize to forward slashes — rust_embed on Windows may store with backslashes
-    let path = if path.is_empty() { "index.html".to_string() } else { path.replace('\\', "/") };
-    let path = path.as_str();
-    if let Some(content) = Asset::get(path) {
-        let mime = if path.ends_with(".js") || path.ends_with(".mjs") {
-            "application/javascript; charset=utf-8".to_string()
-        } else if path.ends_with(".css") {
-            "text/css; charset=utf-8".to_string()
-        } else if path.ends_with(".html") {
-            "text/html; charset=utf-8".to_string()
-        } else if path.ends_with(".svg") {
-            "image/svg+xml".to_string()
-        } else if path.ends_with(".png") {
-            "image/png".to_string()
-        } else if path.ends_with(".ico") {
-            "image/x-icon".to_string()
-        } else if path.ends_with(".json") {
-            "application/json".to_string()
-        } else if path.ends_with(".wasm") {
-            "application/wasm".to_string()
-        } else {
-            mime_guess::from_path(path)
-                .first_or_octet_stream()
-                .to_string()
-        };
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(axum::http::header::CONTENT_TYPE, mime)
-            .body(Body::from(content.data.into_owned()))
-            .unwrap()
-    } else if let Some(index) = Asset::get("index.html") {
-        // SPA fallback — only for paths that look like routes (no extension)
-        // Never serve index.html for asset requests that 404
-        if path.contains('.') {
-            return Response::builder()
-                .status(StatusCode::NOT_FOUND)
-                .body(Body::from("Not found"))
-                .unwrap();
-        }
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(Body::from(index.data.into_owned()))
-            .unwrap()
+fn is_authorized(db: &DB, headers: &HeaderMap) -> bool {
+    let expected = match db.get_setting("app_token") {
+        Ok(Some(token)) if !token.is_empty() => token,
+        _ => return true,
+    };
+    if let Some(token) = headers.get("x-app-token").and_then(|v| v.to_str().ok()) {
+        token == expected
     } else {
-        Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(Body::from("Not found"))
-            .unwrap()
+        false
     }
 }
 
 // ---------- clips ----------
 pub async fn handle_clips_get(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     let query = params.get("q").map(String::as_str).unwrap_or("");
     let limit = params.get("limit").and_then(|v| v.parse::<u32>().ok());
     let offset = params.get("offset").and_then(|v| v.parse::<u32>().ok());
@@ -101,9 +62,13 @@ pub struct CreateClipPayload {
 
 pub async fn handle_clips_post(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Json(payload): Json<CreateClipPayload>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     match db.save_clip(&payload.content) {
         Ok(_) => StatusCode::CREATED.into_response(),
         Err(e) => (
@@ -116,8 +81,12 @@ pub async fn handle_clips_post(
 
 pub async fn handle_clips_clear(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     match db.clear_unpinned_clips() {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (
@@ -130,9 +99,13 @@ pub async fn handle_clips_clear(
 
 pub async fn handle_clip_delete(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     match db.delete_clip(id) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(rusqlite::Error::QueryReturnedNoRows) => {
@@ -156,10 +129,14 @@ pub struct PatchClipPayload {
 
 pub async fn handle_clip_patch(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(payload): Json<PatchClipPayload>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     if let Some(pinned) = payload.pinned {
         if let Err(e) = db.toggle_pin(id, pinned) {
             return (
@@ -202,14 +179,18 @@ pub async fn handle_clip_patch(
 // ---------- settings ----------
 pub async fn handle_settings_get(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
     let recording = db
         .get_setting("recording")
         .ok()
         .flatten()
         .unwrap_or_else(|| "true".to_string());
-    Json(serde_json::json!({"recording": recording}))
+    Json(serde_json::json!({"recording": recording})).into_response()
 }
 
 #[derive(Deserialize)]
@@ -219,9 +200,20 @@ pub struct SettingPayload {
 
 pub async fn handle_settings_post(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Json(payload): Json<SettingPayload>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
+    if payload.recording != "true" && payload.recording != "false" {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "recording must be 'true' or 'false'"})),
+        )
+            .into_response();
+    }
     match db.set_setting("recording", &payload.recording) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (
@@ -233,12 +225,20 @@ pub async fn handle_settings_post(
 }
 
 // ---------- export ----------
+/// Maximum number of clips returned in a single export to avoid loading
+/// the entire database into memory in one allocation.
+const EXPORT_MAX_CLIPS: u32 = 10_000;
+
 pub async fn handle_export(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let db = db.lock().unwrap();
-    let clips = match db.get_clips("", None, None) {
+    let db = db.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_authorized(&db, &headers) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
+    let clips = match db.get_clips("", Some(EXPORT_MAX_CLIPS), Some(0)) {
         Ok((c, _)) => c,
         Err(e) => {
             return (
@@ -281,17 +281,19 @@ pub async fn handle_export(
 // ---------- shutdown ----------
 pub async fn handle_shutdown(
     Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
 ) -> Response {
     // Checkpoint and cleanup while we still hold the lock.
     {
-        let db = db.lock().unwrap();
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_authorized(&db, &headers) {
+            return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+        }
         let _ = db.cleanup_unpinned_images();
         db.checkpoint();
     }
     // Spawn a thread to exit after a short delay so the HTTP 204 response
-    // is fully flushed to the browser before the process dies.
-    // Without this delay the browser gets ERR_CONNECTION_REFUSED and
-    // reports "Shutdown failed" even though everything worked correctly.
+    // is fully flushed to the caller before the process dies.
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(300));
         std::process::exit(0);
@@ -365,8 +367,16 @@ pub struct RevealPayload {
 }
 
 pub async fn handle_reveal(
+    Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
     Json(payload): Json<RevealPayload>,
 ) -> impl IntoResponse {
+    {
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_authorized(&db, &headers) {
+            return (StatusCode::UNAUTHORIZED, "access denied").into_response();
+        }
+    }
     let target = payload.path.trim().trim_matches('"').to_string();
     if target.is_empty() {
         return (StatusCode::BAD_REQUEST, "missing path").into_response();
@@ -401,8 +411,17 @@ pub async fn handle_reveal(
 }
 
 // ---------- sensitive indicator ----------
-pub async fn handle_sensitive_indicator() -> impl IntoResponse {
-    let block = sensitive::LAST_SENSITIVE_BLOCK.lock().unwrap().clone();
+pub async fn handle_sensitive_indicator(
+    Extension(db): Extension<Arc<Mutex<DB>>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    {
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_authorized(&db, &headers) {
+            return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+        }
+    }
+    let block = sensitive::get_sensitive_block();
     match block {
         Some(info) => Json(serde_json::json!({
             "blocked": true,

@@ -131,9 +131,118 @@ impl DB {
     }
 
     pub fn clear_unpinned_clips(&self) -> Result<()> {
-        self.conn().execute("DELETE FROM clips WHERE pinned = 0 AND saved = 0", [])?;
-        let _ = self.conn().execute("VACUUM", []);
+        let deleted = self.conn().execute("DELETE FROM clips WHERE pinned = 0 AND saved = 0", [])?;
+        if deleted > 500 {
+            let _ = self.conn().execute("VACUUM", []);
+        } else {
+            // For smaller deletions, a WAL checkpoint is cheaper than VACUUM
+            // but still frees the disk pages in the WAL file.
+            let _ = self.conn().execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+        }
         Ok(())
+    }
+
+    pub fn get_recent_clips(&self, limit: usize) -> Result<Vec<Clip>> {
+        let sql = "SELECT id, content, pinned, saved, tags, created_at FROM clips ORDER BY created_at DESC LIMIT ?1";
+        let mut stmt = self.conn().prepare(sql)?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(Clip {
+                id: row.get(0)?,
+                content: row.get(1)?,
+                pinned: row.get::<_, i32>(2)? == 1,
+                saved: row.get::<_, i32>(3)? == 1,
+                tags: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        let mut clips = Vec::new();
+        for r in rows {
+            let clip = r?;
+            if clip.content.starts_with("[FILE]:") {
+                let file_path = clip.content.trim_start_matches("[FILE]:");
+                if Path::new(file_path).exists() {
+                    clips.push(clip);
+                }
+            } else {
+                clips.push(clip);
+            }
+        }
+        Ok(clips)
+    }
+
+    pub fn get_pinned_clips(&self, limit: usize) -> Result<Vec<Clip>> {
+        let sql = "SELECT id, content, pinned, saved, tags, created_at FROM clips WHERE pinned = 1 ORDER BY created_at DESC LIMIT ?1";
+        let mut stmt = self.conn().prepare(sql)?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(Clip {
+                id: row.get(0)?,
+                content: row.get(1)?,
+                pinned: true,
+                saved: row.get::<_, i32>(3)? == 1,
+                tags: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        let mut clips = Vec::new();
+        for r in rows {
+            let clip = r?;
+            if clip.content.starts_with("[FILE]:") {
+                let file_path = clip.content.trim_start_matches("[FILE]:");
+                if Path::new(file_path).exists() {
+                    clips.push(clip);
+                }
+            } else {
+                clips.push(clip);
+            }
+        }
+        Ok(clips)
+    }
+
+    pub fn get_saved_clips(&self, limit: usize) -> Result<Vec<Clip>> {
+        let sql = "SELECT id, content, pinned, saved, tags, created_at FROM clips WHERE saved = 1 ORDER BY created_at DESC LIMIT ?1";
+        let mut stmt = self.conn().prepare(sql)?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(Clip {
+                id: row.get(0)?,
+                content: row.get(1)?,
+                pinned: row.get::<_, i32>(2)? == 1,
+                saved: true,
+                tags: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        let mut clips = Vec::new();
+        for r in rows {
+            let clip = r?;
+            if clip.content.starts_with("[FILE]:") {
+                let file_path = clip.content.trim_start_matches("[FILE]:");
+                if Path::new(file_path).exists() {
+                    clips.push(clip);
+                }
+            } else {
+                clips.push(clip);
+            }
+        }
+        Ok(clips)
+    }
+
+    pub fn get_clip_by_id(&self, id: i64) -> Result<Option<Clip>> {
+        let sql = "SELECT id, content, pinned, saved, tags, created_at FROM clips WHERE id = ?1";
+        let mut stmt = self.conn().prepare(sql)?;
+        let mut rows = stmt.query_map(params![id], |row| {
+            Ok(Clip {
+                id: row.get(0)?,
+                content: row.get(1)?,
+                pinned: row.get::<_, i32>(2)? == 1,
+                saved: row.get::<_, i32>(3)? == 1,
+                tags: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
     }
 
     pub fn update_clip_tags(&self, id: i64, tags: &str) -> Result<()> {

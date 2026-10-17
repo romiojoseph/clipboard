@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 mod clipboard;
-mod hotkeys;
 mod sensitive;
 mod server;
 mod store;
@@ -14,18 +13,49 @@ use std::thread;
 use std::time::Duration;
 use store::db::DB;
 use tray_icon::menu::MenuEvent;
-use tray_icon::{TrayIconBuilder, TrayIconEvent, ClickType};
+use tray_icon::{TrayIconBuilder, TrayIconEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 
+fn resolve_db_path() -> std::path::PathBuf {
+    // 1. If running as ./bin/Clipboard.exe, adjacent clipboard.db
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let adj = exe_dir.join("clipboard.db");
+            if adj.exists() && exe_dir.file_name().and_then(|n| n.to_str()) == Some("bin") {
+                return adj;
+            }
+        }
+    }
+
+    // 2. If running from project root (e.g. cargo run), check ./bin/clipboard.db
+    if let Ok(cwd) = std::env::current_dir() {
+        let bin_db = cwd.join("bin").join("clipboard.db");
+        if bin_db.exists() {
+            return bin_db;
+        }
+    }
+
+    // 3. Check relative to exe_dir (e.g. target/debug/../../bin/clipboard.db)
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            let bin_db = exe_dir.join("..").join("..").join("bin").join("clipboard.db");
+            if bin_db.exists() {
+                return bin_db;
+            }
+            return exe_dir.join("clipboard.db");
+        }
+    }
+
+    std::path::PathBuf::from("bin/clipboard.db")
+}
+
 fn main() {
-    let exe_path = std::env::current_exe().expect("failed to get exe path");
-    let exe_dir = exe_path.parent().expect("exe has no parent");
-    let db_path = exe_dir.join("clipboard.db");
+    let db_path = resolve_db_path();
     let db = DB::new(db_path.to_str().unwrap()).expect("failed to open database");
     let db = Arc::new(Mutex::new(db));
 
     {
-        let db = db.lock().unwrap();
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
         db.cleanup_unpinned_images().expect("cleanup failed");
     }
 
@@ -48,25 +78,28 @@ fn main() {
     thread::spawn(move || clipboard::watcher::clipboard_watcher(watcher_db));
     let screenshot_db = db.clone();
     thread::spawn(move || clipboard::watcher::screenshot_watcher(screenshot_db));
-    let hotkey_db = db.clone();
-    thread::spawn(move || hotkeys::register_hotkeys(hotkey_db));
 
     // Run database change polling in a background thread to prevent blocking the GUI thread.
     // Uses a lightweight aggregate query instead of fetching all rows each tick.
     let (tx, rx) = mpsc::channel();
     let poll_db = db.clone();
     thread::spawn(move || {
-        let mut last_sig: Option<(i64, String, String)> = None; // (count, max_created_at, recording)
+        let mut last_sig: Option<(i64, i64, i64, String, String)> = None; // (count, pinned, saved, max_created_at, recording)
         loop {
             std::thread::sleep(Duration::from_secs(1));
             if let Ok(db_lock) = poll_db.lock() {
-                // Cheap aggregate — no row data transferred.
-                let sig: Option<(i64, String)> = db_lock
+                // Aggregate signature tracking count, pinned, saved, max_created_at, and recording
+                let sig: Option<(i64, i64, i64, String)> = db_lock
                     .conn()
                     .query_row(
-                        "SELECT COUNT(*), COALESCE(MAX(created_at), '') FROM clips",
+                        "SELECT COUNT(*), COALESCE(SUM(pinned), 0), COALESCE(SUM(saved), 0), COALESCE(MAX(created_at), '') FROM clips",
                         [],
-                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+                        |row| Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, String>(3)?,
+                        )),
                     )
                     .ok();
                 let recording = db_lock
@@ -74,7 +107,7 @@ fn main() {
                     .unwrap_or_default()
                     .unwrap_or_else(|| "true".to_string());
 
-                let new_sig = sig.map(|(c, t)| (c, t, recording.clone()));
+                let new_sig = sig.map(|(c, p, s, t)| (c, p, s, t, recording.clone()));
                 if new_sig != last_sig {
                     last_sig = new_sig;
                     let _ = tx.send(());
@@ -92,39 +125,56 @@ fn main() {
         .with_tooltip("Clipboard")
         .with_icon(icon)
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .build()
         .expect("failed to build tray icon");
 
     let rebuild_db = db.clone();
+    let mut last_rebuild = std::time::Instant::now();
+    let mut pending_rebuild = false;
 
     event_loop.run(move |_event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(std::time::Instant::now() + Duration::from_millis(100));
 
         // Check if database state changed in the background thread
-        if let Ok(_) = rx.try_recv() {
-            let new_menu = tray::build_tray_menu(rebuild_db.clone());
-            let _ = tray_icon.set_menu(Some(Box::new(new_menu)));
+        while let Ok(_) = rx.try_recv() {
+            pending_rebuild = true;
         }
 
-        // Handle Menu events
+        // Debounce tray menu rebuilds on database changes
+        if pending_rebuild && last_rebuild.elapsed() >= Duration::from_secs(2) {
+            pending_rebuild = false;
+            last_rebuild = std::time::Instant::now();
+            let new_menu = tray::build_tray_menu(rebuild_db.clone());
+            let _ = tray_icon.set_menu(Some(Box::new(new_menu)));
+            tray_icon.set_show_menu_on_left_click(false);
+        }
+
+        // Handle Menu events (rebuild menu immediately so toggle labels update)
         if let Ok(event) = MenuEvent::receiver().try_recv() {
             tray::handle_menu_event(event.id.as_ref(), &db);
+            last_rebuild = std::time::Instant::now();
+            pending_rebuild = false;
+            let new_menu = tray::build_tray_menu(rebuild_db.clone());
+            let _ = tray_icon.set_menu(Some(Box::new(new_menu)));
+            tray_icon.set_show_menu_on_left_click(false);
         }
 
         // Handle Tray Icon events (single-click or double-click to open UI)
-        if let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            match event.click_type {
-                ClickType::Left | ClickType::Double => {
+        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+            match event {
+                TrayIconEvent::Click { button: tray_icon::MouseButton::Left, button_state: tray_icon::MouseButtonState::Up, .. }
+                | TrayIconEvent::DoubleClick { button: tray_icon::MouseButton::Left, .. } => {
                     windows_utils::open_app_window("http://127.0.0.1:1947");
                 }
-                ClickType::Right => {}
+                _ => {}
             }
         }
     });
 }
 
 fn load_tray_icon() -> tray_icon::Icon {
-    let icon_bytes = include_bytes!("../web/public/icon.png");
+    let icon_bytes = include_bytes!("../flutter/assets/icon.png");
     let img = image::load_from_memory(icon_bytes)
         .expect("failed to load icon")
         .into_rgba8();

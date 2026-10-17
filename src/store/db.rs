@@ -11,9 +11,12 @@ impl DB {
             PRAGMA foreign_keys = ON;
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 3000;
         ")?;
         Self::migrate(&conn)?;
-        Ok(DB { conn })
+        let db = DB { conn };
+        db.init_app_token()?;
+        Ok(db)
     }
 
     fn migrate(conn: &Connection) -> Result<()> {
@@ -33,8 +36,27 @@ impl DB {
         )?;
         // Add `saved` column if it doesn't exist (migration for existing databases)
         let _ = conn.execute("ALTER TABLE clips ADD COLUMN saved INTEGER NOT NULL DEFAULT 0", []);
-        // Index for ordering performance
+        // Performance indexes
         let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_pinned_created ON clips(pinned DESC, created_at DESC)", []);
+        let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips(created_at DESC)", []);
+        let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_pinned ON clips(pinned)", []);
+        let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_saved ON clips(saved)", []);
+        let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_clips_tags ON clips(tags)", []);
+        Ok(())
+    }
+
+    fn init_app_token(&self) -> Result<()> {
+        let token = self.get_setting("app_token")?;
+        if token.is_none() || token.as_deref() == Some("") {
+            // Use OS-provided cryptographically secure random bytes (getrandom).
+            // This replaces the previous hash-map-seed approach which was seeded
+            // from observable values (timestamp + PID) and was not CSPRNG-backed.
+            let mut buf = [0u8; 32];
+            getrandom::getrandom(&mut buf)
+                .expect("getrandom failed — OS RNG unavailable");
+            let generated: String = buf.iter().map(|b| format!("{:02x}", b)).collect();
+            self.set_setting("app_token", &generated)?;
+        }
         Ok(())
     }
 

@@ -4,15 +4,15 @@ clipboard.db
 *.db-journal
 *.db-wal
 
-# Frontend
-web/node_modules/
-web/dist/
-web/dist-ssr/
-web/*.local
-web/npm-debug.log*
-web/yarn-debug.log*
-web/yarn-error.log*
-web/.eslintcache
+# Flutter
+flutter/.dart_tool/
+flutter/.flutter-plugins*
+flutter/.pub-cache/
+flutter/.pub/
+flutter/build/
+flutter/windows/flutter/ephemeral/
+flutter/windows/x64/
+flutter/windows/x86/
 
 # OS / IDEs
 .DS_Store
@@ -33,5 +33,6 @@ target_build/
 **/*.rs.bk
 *.pdb
 
-# Rust binary output
+# Binary output & exports
 bin/
+*.zip

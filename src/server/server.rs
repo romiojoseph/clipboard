@@ -14,7 +14,7 @@ pub async fn start_server(db: Arc<Mutex<DB>>, addr: &str) {
                 .delete(handlers::handle_clips_clear),
         )
         .route(
-            "/api/clips/:id",
+            "/api/clips/{id}",
             axum::routing::delete(handlers::handle_clip_delete)
                 .patch(handlers::handle_clip_patch),
         )
@@ -54,11 +54,39 @@ pub async fn start_server(db: Arc<Mutex<DB>>, addr: &str) {
                     axum::http::Method::PATCH,
                     axum::http::Method::DELETE,
                 ])
-                .allow_headers([axum::http::header::CONTENT_TYPE]),
+                .allow_headers([
+                    axum::http::header::CONTENT_TYPE,
+                    axum::http::HeaderName::from_static("x-app-token"),
+                ]),
         )
         // Reject request bodies larger than 1 MB to prevent memory exhaustion.
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024));
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_server_runtime() {
+        let db = Arc::new(Mutex::new(crate::store::db::DB::new(":memory:").unwrap()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            tokio::spawn(async move {
+                tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+                let _ = tx.send(());
+            });
+            tokio::select! {
+                _ = start_server(db, "127.0.0.1:1947") => {},
+                _ = rx => { println!("Server started and listening!"); },
+            }
+        });
+    }
 }

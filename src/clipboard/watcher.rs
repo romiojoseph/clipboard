@@ -4,43 +4,64 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(windows)]
+fn get_clipboard_sequence_number() -> u32 {
+    extern "system" {
+        fn GetClipboardSequenceNumber() -> u32;
+    }
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+#[cfg(not(windows))]
+fn get_clipboard_sequence_number() -> u32 {
+    0
+}
+
 pub fn clipboard_watcher(db: Arc<Mutex<DB>>) {
+    let mut last_seq = get_clipboard_sequence_number();
     let mut last_text = String::new();
-    // Reuse a single Clipboard handle across iterations; re-create only on error.
-    let mut clipboard = loop {
-        match arboard::Clipboard::new() {
-            Ok(c) => break c,
-            Err(_) => thread::sleep(Duration::from_millis(500)),
-        }
-    };
+
     loop {
-        thread::sleep(Duration::from_millis(1500));
+        thread::sleep(Duration::from_millis(1000));
         let recording = {
-            let db = db.lock().unwrap();
+            let db = db.lock().unwrap_or_else(|e| e.into_inner());
             db.get_setting("recording")
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| "true".to_string())
         };
 
+        let current_seq = get_clipboard_sequence_number();
+
+        if recording == "false" {
+            last_seq = current_seq;
+            continue;
+        }
+
+        if current_seq != 0 && current_seq == last_seq {
+            continue;
+        }
+
+        let mut clipboard = match arboard::Clipboard::new() {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+
         let text = match clipboard.get_text() {
             Ok(t) => t.trim().to_string(),
             Err(_) => {
-                // Re-create the handle on error (clipboard may have become unavailable).
-                clipboard = match arboard::Clipboard::new() {
-                    Ok(c) => c,
-                    Err(_) => continue,
-                };
+                last_seq = current_seq;
                 continue;
             }
         };
 
-        if recording == "false" {
-            last_text = text; // Keep last_text in sync so we don't capture it when turned back on
+        last_seq = current_seq;
+
+        if text.is_empty() {
             continue;
         }
 
-        if text.is_empty() || text == last_text {
+        if current_seq == 0 && text == last_text {
             continue;
         }
         last_text = text.clone();
@@ -53,7 +74,7 @@ pub fn clipboard_watcher(db: Arc<Mutex<DB>>) {
             } else {
                 text.clone()
             };
-            let mut block = sensitive::LAST_SENSITIVE_BLOCK.lock().unwrap();
+            let mut block = sensitive::LAST_SENSITIVE_BLOCK.lock().unwrap_or_else(|e| e.into_inner());
             *block = Some(sensitive::SensitiveBlockInfo {
                 snippet,
                 timestamp: chrono::Utc::now(),
@@ -62,7 +83,7 @@ pub fn clipboard_watcher(db: Arc<Mutex<DB>>) {
         }
 
         // Save clip
-        let db = db.lock().unwrap();
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(e) = db.save_clip(&text) {
             eprintln!("failed to save clip: {}", e);
         }
@@ -79,7 +100,7 @@ pub fn screenshot_watcher(db: Arc<Mutex<DB>>) {
     loop {
         thread::sleep(Duration::from_millis(1500));
         let recording = {
-            let db = db.lock().unwrap();
+            let db = db.lock().unwrap_or_else(|e| e.into_inner());
             db.get_setting("recording")
                 .ok()
                 .flatten()
@@ -89,6 +110,8 @@ pub fn screenshot_watcher(db: Arc<Mutex<DB>>) {
             continue;
         }
 
+        // Collect candidate new screenshots without holding the DB lock.
+        let mut candidates: Vec<String> = Vec::new();
         for dir in &dirs {
             if let Ok(entries) = std::fs::read_dir(dir) {
                 for entry in entries.flatten() {
@@ -113,21 +136,27 @@ pub fn screenshot_watcher(db: Arc<Mutex<DB>>) {
                                 }
                             }
                         }
-                        let db_content = format!("[FILE]:{}", path.display());
-                        // Acquire and release the lock for each file individually
-                        // so we don't hold it across the entire directory iteration.
-                        let db = db.lock().unwrap();
-                        match db.clip_exists(&db_content) {
-                            Ok(false) => {
-                                let _ = db.save_clip(&db_content);
-                            }
-                            _ => {}
-                        }
-                        // db lock is dropped here at end of scope
+                        candidates.push(format!("[FILE]:{}", path.display()));
                     }
                 }
             }
         }
+
+        if candidates.is_empty() {
+            continue;
+        }
+
+        // Acquire the lock once and save all new files in a batch.
+        let db_lock = db.lock().unwrap_or_else(|e| e.into_inner());
+        for db_content in candidates {
+            match db_lock.clip_exists(&db_content) {
+                Ok(false) => {
+                    let _ = db_lock.save_clip(&db_content);
+                }
+                _ => {}
+            }
+        }
+        // Lock is released here when db_lock is dropped.
     }
 }
 

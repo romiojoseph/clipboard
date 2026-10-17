@@ -1,9 +1,5 @@
 $ErrorActionPreference = 'Stop'
 
-# Build the React frontend first
-Push-Location .\web
-npm run build
-Pop-Location
 
 # Build the Rust project in release mode
 $targetDir = Join-Path $env:TEMP "clipboard_rust_target"

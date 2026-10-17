@@ -131,6 +131,23 @@ pub fn is_sensitive_content(content: &str) -> bool {
         return true;
     }
 
+    // Private key PEM blocks
+    if content.contains("BEGIN PRIVATE KEY") || content.contains("BEGIN RSA PRIVATE KEY") {
+        return true;
+    }
+
+    // Passphrase pattern: four+ word segments joined by hyphens or underscores
+    // e.g. "correct-horse-battery-staple"
+    {
+        let sw = content.trim();
+        if !sw.contains(' ') && !sw.contains('\n') {
+            let parts: Vec<&str> = sw.split(|c| c == '-' || c == '_').collect();
+            if parts.len() >= 4 && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_alphabetic()) && !p.is_empty()) {
+                return true;
+            }
+        }
+    }
+
     // Single-word, no spaces, length 12-128, high entropy (≥3 char categories)
     if !is_url && !is_path {
         let sw = content;
@@ -151,18 +168,10 @@ pub fn is_sensitive_content(content: &str) -> bool {
                 }
             }
             let mut cats = 0;
-            if has_upper {
-                cats += 1;
-            }
-            if has_lower {
-                cats += 1;
-            }
-            if has_digit {
-                cats += 1;
-            }
-            if has_special {
-                cats += 1;
-            }
+            if has_upper { cats += 1; }
+            if has_lower { cats += 1; }
+            if has_digit { cats += 1; }
+            if has_special { cats += 1; }
             if cats >= 3 {
                 return true;
             }
@@ -173,6 +182,10 @@ pub fn is_sensitive_content(content: &str) -> bool {
 }
 
 // ---------- blocked indicator state ----------
+/// TTL for the sensitive-block indicator: clears after 5 minutes so the
+/// sensitive snippet does not persist in global memory indefinitely.
+const SENSITIVE_BLOCK_TTL_SECS: i64 = 300;
+
 pub static LAST_SENSITIVE_BLOCK: Lazy<Mutex<Option<SensitiveBlockInfo>>> =
     Lazy::new(|| Mutex::new(None));
 
@@ -180,4 +193,20 @@ pub static LAST_SENSITIVE_BLOCK: Lazy<Mutex<Option<SensitiveBlockInfo>>> =
 pub struct SensitiveBlockInfo {
     pub snippet: String,
     pub timestamp: chrono::DateTime<chrono::Utc>,
+}
+
+/// Returns the current sensitive-block info if it is within the TTL window,
+/// and automatically clears it if it has expired.
+pub fn get_sensitive_block() -> Option<SensitiveBlockInfo> {
+    let mut guard = LAST_SENSITIVE_BLOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ref info) = *guard {
+        let age_secs = chrono::Utc::now()
+            .signed_duration_since(info.timestamp)
+            .num_seconds();
+        if age_secs > SENSITIVE_BLOCK_TTL_SECS {
+            *guard = None;
+            return None;
+        }
+    }
+    guard.clone()
 }
