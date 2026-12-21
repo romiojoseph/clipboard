@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AppColors {
   AppColors._();
@@ -54,4 +54,12 @@ class AppColors {
   static const Color errorBase = Color(0xFFEF4444);
   static const Color errorHover = Color(0xFFDC2626);
   static const Color errorDark = Color(0xFF7F1D1D);
+
+  // Window controls (macOS traffic lights)
+  static const Color trafficLightYellow = Color(0xFFFEBC2E);
+  static const Color trafficLightGreen = Color(0xFF28C840);
+  static const Color trafficLightRed = Color(0xFFFF5F57);
+  static const Color trafficLightYellowGlyph = Color(0xFF4A3500);
+  static const Color trafficLightGreenGlyph = Color(0xFF006500);
+  static const Color trafficLightRedGlyph = Color(0xFF4D0000);
 }

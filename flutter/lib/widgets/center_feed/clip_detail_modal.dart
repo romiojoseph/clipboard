@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../controllers/clipboard_controller.dart';
 import '../../models/clip_model.dart';
@@ -11,9 +11,11 @@ import '../../utils/constants.dart';
 import '../../utils/date_formatter.dart';
 import '../../utils/system_actions.dart';
 import '../../utils/tag_icons.dart';
+import '../common/alert_modal.dart';
 import '../common/app_button.dart';
 import '../common/app_dialog.dart';
 import '../common/app_icon_button.dart';
+import '../common/app_toast.dart';
 import '../common/app_tooltip.dart';
 import '../common/code_highlight_view.dart';
 import '../common/tag_chip.dart';
@@ -85,11 +87,13 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
     } else {
       _selectedLanguage = 'auto';
     }
+    final isMarkdown = detected == 'markdown';
     _isCodeView =
-        widget.clip.isCode ||
-        widget.clip.isJson ||
-        (_selectedLanguage != 'auto' && detected != 'plaintext') ||
-        ContentDetectorService.isCode(widget.clip.content);
+        !isMarkdown &&
+        (widget.clip.isCode ||
+            widget.clip.isJson ||
+            (_selectedLanguage != 'auto' && detected != 'plaintext') ||
+            ContentDetectorService.isCode(widget.clip.content));
     _currentContent = widget.clip.content;
     _tags = List<String>.from(widget.clip.tagList);
 
@@ -171,6 +175,72 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
     await SystemActions.copyImageToClipboard(context, widget.clip.imagePath);
   }
 
+  bool _canOpenInExplorer(String content) {
+    final trimmedContent = content.trim();
+    return Platform.isWindows &&
+        _tags.any((tag) => tag.toLowerCase() == 'paths') &&
+        trimmedContent.isNotEmpty &&
+        !trimmedContent.contains('\n') &&
+        !trimmedContent.contains('\r');
+  }
+
+  bool _canOpenLink(String content) {
+    final trimmedContent = content.trim();
+    return trimmedContent.isNotEmpty &&
+        !trimmedContent.contains('\n') &&
+        !trimmedContent.contains('\r') &&
+        (_tags.any((tag) => tag.toLowerCase() == 'links') ||
+            widget.clip.isUrl);
+  }
+
+  void _showExplorerError(String message) {
+    AppToast.show(
+      context: context,
+      message: message,
+      type: AlertType.error,
+    );
+  }
+
+  Future<void> _openInExplorer() async {
+    var path = widget.clip.content.trim();
+    if (path.length >= 2 &&
+        ((path.startsWith('"') && path.endsWith('"')) ||
+            (path.startsWith("'") && path.endsWith("'")))) {
+      path = path.substring(1, path.length - 1);
+    }
+    path = path.replaceAll('/', r'\');
+    if (path.isEmpty) {
+      _showExplorerError('Path not found');
+      return;
+    }
+
+    try {
+      final entityType = FileSystemEntity.typeSync(path);
+      final arguments = switch (entityType) {
+        FileSystemEntityType.directory => [path],
+        FileSystemEntityType.file => ['/select,$path'],
+        _ => null,
+      };
+      if (arguments == null) {
+        _showExplorerError('Path not found');
+        return;
+      }
+
+      await Process.start(
+        'explorer.exe',
+        arguments,
+        mode: ProcessStartMode.detached,
+        runInShell: false,
+      );
+    } on FileSystemException {
+      _showExplorerError('Path not found');
+    } on ArgumentError {
+      _showExplorerError('Path not found');
+    } on ProcessException {
+      _showExplorerError('Failed to open in Explorer');
+    }
+  }
+
   String _formatLanguageHeader() {
     if (widget.clip.isImage) return 'Image Clip';
     if (!_isCodeView) return 'Text Entry';
@@ -184,6 +254,7 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
     final clip = widget.clip;
     final isImage = clip.isImage;
     final isSensitive = clip.isSensitive;
+    final canOpenInExplorer = _canOpenInExplorer(clip.content);
 
     final displayText = isImage
         ? clip.imagePath
@@ -316,9 +387,8 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
                 ],
                 // Edit Button
                 if (!isImage) ...[
-                  AppButton(
-                    variant: ButtonVariant.outline,
-                    size: ButtonSize.sm,
+                  _ModalFooterActionButton(
+                    label: 'Edit',
                     onClick: () {
                       Navigator.of(context).pop();
                       ClipEditModal.show(
@@ -327,7 +397,21 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
                         controller: widget.controller,
                       );
                     },
-                    child: const Text('Edit'),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                ],
+                if (canOpenInExplorer) ...[
+                  _ModalFooterActionButton(
+                    label: 'Open in Explorer',
+                    onClick: _openInExplorer,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                ],
+                if (_canOpenLink(clip.content)) ...[
+                  _ModalFooterActionButton(
+                    label: 'Open Link',
+                    onClick: () =>
+                        SystemActions.openUrl(context, clip.content),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                 ],
@@ -505,10 +589,15 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
               const SizedBox(width: AppSpacing.sm),
               _buildPrettifyButton(),
             ],
-            const Spacer(),
-            Text(
-              '$wordCount words  •  $lineCount lines  •  ${code.length} chars',
-              style: AppTypography.label.copyWith(color: AppColors.neutral10),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                '$wordCount words  •  $lineCount lines  •  ${code.length} chars',
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.label.copyWith(color: AppColors.neutral10),
+              ),
             ),
           ],
         ),
@@ -579,12 +668,17 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
               child: Row(
                 children: [
                   _buildLanguageTabs(),
-                  const Spacer(),
-                  Text(
-                    '$wordCount words  •  $lineCount lines  •  ${text.length} chars',
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.neutral9,
-                      fontSize: 11,
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      '$wordCount words  •  $lineCount lines  •  ${text.length} chars',
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.neutral9,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                 ],
@@ -607,6 +701,26 @@ class _ClipDetailModalState extends State<ClipDetailModal> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ModalFooterActionButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onClick;
+
+  const _ModalFooterActionButton({
+    required this.label,
+    required this.onClick,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppButton(
+      variant: ButtonVariant.outline,
+      size: ButtonSize.sm,
+      onClick: onClick,
+      child: Text(label),
     );
   }
 }

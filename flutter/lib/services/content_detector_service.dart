@@ -60,7 +60,8 @@ class ContentDetectorService {
     r'\b(fn\s+[a-z_][a-z0-9_]*\s*\(|pub\s+(?:fn|struct|enum|trait|impl)|impl\s+[A-Z]|use\s+std::|println!|match\s+[a-z_]|Result<.+,\s*.+>)\b',
   );
   static final RegExp _pythonRegex = RegExp(
-    r"""\b(def\s+[a-z_][a-z0-9_]*\s*\(|class\s+[A-Za-z0-9_]+(?:\([A-Za-z0-9_]+\))?:|if\s+__name__\s*==\s*['"]__main__['"]|import\s+[a-z_]+|from\s+[a-z_]+\s+import|print\(|self\.)\b""",
+    r"""^[ \t]*(?:def\s+[a-z_][a-z0-9_]*\s*\(|class\s+[A-Za-z_][A-Za-z0-9_]*(?:\([^)\n]*\))?[ \t]*:|if\s+__name__\s*==\s*['"]__main__['"]|import\s+[a-z_][a-z0-9_.]*(?:[ \t]+as[ \t]+[A-Za-z_][A-Za-z0-9_]*)?[ \t]*(?:#.*)?$|from\s+[a-z_][a-z0-9_.]*[ \t]+import[ \t]+|print\(|self\.)""",
+    multiLine: true,
   );
   static final RegExp _jsTsRegex = RegExp(
     r"""\b(const\s+[a-zA-Z0-9_]+\s*=|let\s+[a-zA-Z0-9_]+\s*=|function\s+[a-zA-Z0-9_]*\s*\(|console\.(?:log|error|warn)|export\s+(?:default|const)|import\s+.+\s+from\s+['"]|interface\s+[A-Z])\b""",
@@ -68,6 +69,20 @@ class ContentDetectorService {
   static final RegExp _yamlRegex = RegExp(
     r'(?:^---\s*$|^\s*[a-zA-Z0-9_-]+:\s*(?:[^\n]+)?$)',
     multiLine: true,
+  );
+  static final RegExp _markdownHeadingRegex = RegExp(
+    r'^#{1,6}\s+\S',
+    multiLine: true,
+  );
+  static final RegExp _markdownBulletRegex = RegExp(
+    r'^\s*(?:[-*+]|\d+\.)\s+\S',
+    multiLine: true,
+  );
+  static final RegExp _markdownBoldRegex = RegExp(
+    r'\*\*[^*\n]+\*\*|__[^_\n]+__',
+  );
+  static final RegExp _markdownLinkRegex = RegExp(
+    r'\[[^\]\n]+\]\([^)\n]+\)',
   );
 
   static const List<String> _unixPrefixes = [
@@ -172,6 +187,12 @@ class ContentDetectorService {
     if (trimmed.isEmpty) return 'plaintext';
 
     if (isJson(trimmed)) return 'json';
+    // A fenced block is a strong prose/markdown signal. Check it before code
+    // detectors so pasted documentation containing snippets is not classified
+    // as the language of the first snippet.
+    if (trimmed.contains('```')) return 'markdown';
+    final markdownScore = _markdownScore(trimmed);
+    if (markdownScore >= 3) return 'markdown';
     if (_dartRegex.hasMatch(trimmed)) return 'dart';
     if (_jsTsRegex.hasMatch(trimmed)) return 'javascript';
     if (_pythonRegex.hasMatch(trimmed)) return 'python';
@@ -180,12 +201,27 @@ class ContentDetectorService {
     if (_xmlHtmlRegex.hasMatch(trimmed)) return 'xml';
     if (_cssRegex.hasMatch(trimmed)) return 'css';
     if (isCommand(trimmed) || trimmed.startsWith('#!/') || trimmed.startsWith(r'$ ')) return 'bash';
+    if (markdownScore >= 2) return 'markdown';
     if (trimmed.startsWith('---') || _yamlRegex.hasMatch(trimmed)) return 'yaml';
-    if (trimmed.startsWith('# ') || trimmed.startsWith('## ') || trimmed.contains('```')) return 'markdown';
 
     if (_heuristicCodeScore(trimmed) >= 3) return 'auto';
 
     return 'plaintext';
+  }
+
+  static int _markdownScore(String content) {
+    if (content.contains('```')) return 4;
+    int score = 0;
+    if (_markdownHeadingRegex.hasMatch(content)) score += 2;
+    final bulletLines = _markdownBulletRegex.allMatches(content).length;
+    if (bulletLines >= 2) {
+      score += 2;
+    } else if (bulletLines == 1) {
+      score += 1;
+    }
+    if (_markdownBoldRegex.hasMatch(content)) score += 1;
+    if (_markdownLinkRegex.hasMatch(content)) score += 1;
+    return score;
   }
 
   static int _heuristicCodeScore(String trimmed) {
@@ -208,6 +244,9 @@ class ContentDetectorService {
     if (trimmed.length < 15) return false;
 
     final lang = detectLanguage(trimmed);
+    // Markdown responses are prose; the detail modal shows them wrapped as
+    // text by default while keeping an explicit Markdown code-view tab.
+    if (lang == 'markdown') return false;
     if (lang != 'plaintext') return true;
 
     return _heuristicCodeScore(trimmed) >= 3;

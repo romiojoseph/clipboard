@@ -2,8 +2,9 @@ class AppConstants {
   AppConstants._();
 
   static const String appTitle = 'Clipboard';
-  static const String appVersion = 'v2.0.0';
-  static const String githubUrl = 'https://github.com/romiojoseph/clipboard';
+  static const String appVersion = 'v2.1.0';
+  static const String githubUrl =
+      'https://github.com/romiojoseph/clipboard/releases';
 
   static const List<String> availableTags = [
     'Addresses',

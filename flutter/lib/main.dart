@@ -1,48 +1,48 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'controllers/clipboard_controller.dart';
 import 'theme/app_theme.dart';
 import 'utils/constants.dart';
+import 'utils/window_utils.dart';
 import 'widgets/common/app_toast.dart';
 import 'widgets/main_layout.dart';
+
+void _applyWindowDefaults(Window window) {
+  window.titleBarStyle = TitleBarStyle.hidden;
+  window.isWindowControlButtonsVisible = false;
+  window.minimumSize = (const Size(960, 600)).toNative();
+  window.setSize((const Size(1280, 800)).toNative(), false);
+  window.center();
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  var configuredBeforeRunApp = false;
   if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-
-    // Hide the window immediately so it never flashes at the small default size.
-    await windowManager.setPreventClose(false);
-    await windowManager.hide();
-
-    const windowOptions = WindowOptions(
-      size: Size(1280, 800),
-      minimumSize: Size(960, 600),
-      center: true,
-      backgroundColor: Colors.transparent,
-      skipTaskbar: false,
-      title: AppConstants.appTitle,
-      titleBarStyle: TitleBarStyle.hidden,
-    );
-
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      try {
-        await windowManager.setIcon('assets/icon.ico');
-      } catch (_) {}
-    });
-
-    // waitUntilReadyToShow fires before the Win32 window is fully composed.
-    // A short delay lets the compositor settle so maximize() takes effect
-    // on the first frame rather than snapping after a visible size flash.
-    await Future.delayed(const Duration(milliseconds: 80));
-    await windowManager.maximize();
-    await windowManager.show();
-    await windowManager.focus();
+    final window = currentWindow();
+    if (window != null) {
+      _applyWindowDefaults(window);
+      window.title = AppConstants.appTitle;
+      configuredBeforeRunApp = true;
+    }
   }
 
   runApp(const ClipboardApp());
+
+  if (Platform.isWindows) {
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    final window = currentWindow();
+    if (window == null) return;
+    if (!configuredBeforeRunApp) {
+      _applyWindowDefaults(window);
+      window.title = AppConstants.appTitle;
+    }
+    window.maximize();
+    window.show();
+    window.focus();
+  }
 }
 
 class ClipboardApp extends StatefulWidget {
@@ -52,14 +52,15 @@ class ClipboardApp extends StatefulWidget {
   State<ClipboardApp> createState() => _ClipboardAppState();
 }
 
-class _ClipboardAppState extends State<ClipboardApp> with WindowListener {
+class _ClipboardAppState extends State<ClipboardApp> {
   late final ClipboardController _controller;
+  ListenerId? _windowListenerId;
 
   @override
   void initState() {
     super.initState();
     if (Platform.isWindows) {
-      windowManager.addListener(this);
+      _windowListenerId = WindowManager.instance.addListener(_onWindowEvent);
     }
     _controller = ClipboardController();
     _controller.initialize();
@@ -67,17 +68,19 @@ class _ClipboardAppState extends State<ClipboardApp> with WindowListener {
 
   @override
   void dispose() {
-    if (Platform.isWindows) {
-      windowManager.removeListener(this);
+    final listenerId = _windowListenerId;
+    if (listenerId != null) {
+      WindowManager.instance.removeListener(listenerId);
     }
     _controller.dispose();
     super.dispose();
   }
 
-  @override
-  void onWindowClose() async {
-    _controller.dispose();
-    exit(0);
+  void _onWindowEvent(WindowEvent event) {
+    if (event is WindowCloseRequestedEvent) {
+      _controller.dispose();
+      exit(0);
+    }
   }
 
   @override

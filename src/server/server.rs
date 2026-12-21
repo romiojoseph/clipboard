@@ -84,7 +84,7 @@ mod tests {
                 let _ = tx.send(());
             });
             tokio::select! {
-                _ = start_server(db, "127.0.0.1:1947") => {},
+                _ = start_server(db, "127.0.0.1:0") => {},
                 _ = rx => { println!("Server started and listening!"); },
             }
         });

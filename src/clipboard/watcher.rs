@@ -1,5 +1,5 @@
 use crate::sensitive;
-use crate::store::db::DB;
+use crate::store::db::{sha256_hex, DB};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -74,7 +74,9 @@ pub fn clipboard_watcher(db: Arc<Mutex<DB>>) {
             } else {
                 text.clone()
             };
-            let mut block = sensitive::LAST_SENSITIVE_BLOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut block = sensitive::LAST_SENSITIVE_BLOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             *block = Some(sensitive::SensitiveBlockInfo {
                 snippet,
                 timestamp: chrono::Utc::now(),
@@ -149,7 +151,7 @@ pub fn screenshot_watcher(db: Arc<Mutex<DB>>) {
         // Acquire the lock once and save all new files in a batch.
         let db_lock = db.lock().unwrap_or_else(|e| e.into_inner());
         for db_content in candidates {
-            match db_lock.clip_exists(&db_content) {
+            match db_lock.clip_exists_by_hash(&sha256_hex(&db_content)) {
                 Ok(false) => {
                     let _ = db_lock.save_clip(&db_content);
                 }
@@ -166,10 +168,7 @@ fn get_screenshots_dirs() -> Vec<std::path::PathBuf> {
         Err(_) => return vec![],
     };
     let mut dirs = vec![];
-    for sub in &[
-        r"Pictures\Screenshots",
-        r"OneDrive\Pictures\Screenshots",
-    ] {
+    for sub in &[r"Pictures\Screenshots", r"OneDrive\Pictures\Screenshots"] {
         let full = std::path::Path::new(&profile).join(sub);
         if full.exists() {
             dirs.push(full);

@@ -1,11 +1,12 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../controllers/clipboard_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
+import '../../utils/window_utils.dart';
 import 'alert_modal.dart';
 import 'app_toast.dart';
 import 'app_tooltip.dart';
@@ -19,57 +20,71 @@ class AppTitleBar extends StatefulWidget {
   State<AppTitleBar> createState() => _AppTitleBarState();
 }
 
-class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
+class _AppTitleBarState extends State<AppTitleBar> {
+  Window? _window;
+  ListenerId? _windowListenerId;
   bool _isMaximized = false;
 
   @override
   void initState() {
     super.initState();
     if (Platform.isWindows) {
-      windowManager.addListener(this);
-      _checkMaximized();
+      _windowListenerId = WindowManager.instance.addListener(_onWindowEvent);
+      final window = currentWindow();
+      _window = window;
+      if (window != null) {
+        _isMaximized = window.isMaximized;
+      }
     }
   }
 
   @override
   void dispose() {
-    if (Platform.isWindows) {
-      windowManager.removeListener(this);
+    final listenerId = _windowListenerId;
+    if (listenerId != null) {
+      WindowManager.instance.removeListener(listenerId);
     }
     super.dispose();
   }
 
-  Future<void> _checkMaximized() async {
-    final max = await windowManager.isMaximized();
-    if (mounted) setState(() => _isMaximized = max);
-  }
-
-  @override
-  void onWindowMaximize() {
-    setState(() => _isMaximized = true);
-  }
-
-  @override
-  void onWindowUnmaximize() {
-    setState(() => _isMaximized = false);
-  }
-
-  Future<void> _handleMinimize() async {
-    await windowManager.minimize();
-  }
-
-  Future<void> _handleMaximizeRestore() async {
-    final max = await windowManager.isMaximized();
-    if (max) {
-      await windowManager.unmaximize();
-    } else {
-      await windowManager.maximize();
+  void _onWindowEvent(WindowEvent event) {
+    if (!mounted) return;
+    if (event is WindowMaximizedEvent) {
+      setState(() => _isMaximized = true);
+    } else if (event is WindowRestoredEvent) {
+      final window = _window ?? currentWindow();
+      _window = window;
+      setState(() => _isMaximized = window?.isMaximized ?? false);
     }
   }
 
-  Future<void> _handleClose() async {
-    await windowManager.destroy();
-    exit(0);
+  Window? _resolveWindow() {
+    final window = _window ?? currentWindow();
+    _window = window;
+    return window;
+  }
+
+  void _handleMinimize() {
+    _resolveWindow()?.minimize();
+  }
+
+  void _handleMaximizeRestore() {
+    final window = _resolveWindow();
+    if (window == null) return;
+    if (window.isMaximized) {
+      window.unmaximize();
+    } else {
+      window.maximize();
+    }
+  }
+
+  void _handleClose() {
+    final window = _resolveWindow();
+    if (window != null) {
+      window.close();
+    } else {
+      exit(0);
+    }
   }
 
   @override
@@ -112,27 +127,48 @@ class _AppTitleBarState extends State<AppTitleBar> with WindowListener {
             const SizedBox(width: AppSpacing.sm),
           ],
 
-          // Right: Window Control Buttons (Minimize, Maximize/Restore, Close)
-          if (Platform.isWindows) ...[
-            _TitleBarButton(
-              icon: PhosphorIconsRegular.minus,
-              tooltip: 'Minimize',
-              onTap: _handleMinimize,
+          // Right: macOS-style traffic-light window controls
+          if (Platform.isWindows)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _TrafficLightButton(
+                    key: const ValueKey('titlebar-minimize'),
+                    dotKey: const ValueKey('titlebar-minimize-dot'),
+                    glyphKey: const ValueKey('titlebar-minimize-glyph'),
+                    color: AppColors.trafficLightYellow,
+                    glyphColor: AppColors.trafficLightYellowGlyph,
+                    glyph: PhosphorIconsBold.minus,
+                    tooltip: 'Minimize',
+                    onTap: _handleMinimize,
+                  ),
+                  _TrafficLightButton(
+                    key: const ValueKey('titlebar-maximize'),
+                    dotKey: const ValueKey('titlebar-maximize-dot'),
+                    glyphKey: const ValueKey('titlebar-maximize-glyph'),
+                    color: AppColors.trafficLightGreen,
+                    glyphColor: AppColors.trafficLightGreenGlyph,
+                    glyph: _isMaximized
+                        ? PhosphorIconsBold.arrowsInSimple
+                        : PhosphorIconsBold.arrowsOutSimple,
+                    tooltip: _isMaximized ? 'Restore' : 'Maximize',
+                    onTap: _handleMaximizeRestore,
+                  ),
+                  _TrafficLightButton(
+                    key: const ValueKey('titlebar-close'),
+                    dotKey: const ValueKey('titlebar-close-dot'),
+                    glyphKey: const ValueKey('titlebar-close-glyph'),
+                    color: AppColors.trafficLightRed,
+                    glyphColor: AppColors.trafficLightRedGlyph,
+                    glyph: PhosphorIconsBold.x,
+                    tooltip: 'Close',
+                    onTap: _handleClose,
+                  ),
+                ],
+              ),
             ),
-            _TitleBarButton(
-              icon: _isMaximized
-                  ? PhosphorIconsRegular.cornersIn
-                  : PhosphorIconsRegular.square,
-              tooltip: _isMaximized ? 'Restore' : 'Maximize',
-              onTap: _handleMaximizeRestore,
-            ),
-            _TitleBarButton(
-              icon: PhosphorIconsRegular.x,
-              tooltip: 'Close',
-              isClose: true,
-              onTap: _handleClose,
-            ),
-          ],
         ],
       ),
     );
@@ -258,56 +294,67 @@ class _DaemonStatusControlState extends State<_DaemonStatusControl> {
   }
 }
 
-class _TitleBarButton extends StatefulWidget {
-  final IconData icon;
+class _TrafficLightButton extends StatefulWidget {
+  final Color color;
+  final Color glyphColor;
+  final IconData glyph;
   final String tooltip;
   final VoidCallback onTap;
-  final bool isClose;
+  final Key? dotKey;
+  final Key? glyphKey;
 
-  const _TitleBarButton({
-    required this.icon,
+  const _TrafficLightButton({
+    super.key,
+    required this.color,
+    required this.glyphColor,
+    required this.glyph,
     required this.tooltip,
     required this.onTap,
-    this.isClose = false,
+    this.dotKey,
+    this.glyphKey,
   });
 
   @override
-  State<_TitleBarButton> createState() => _TitleBarButtonState();
+  State<_TrafficLightButton> createState() => _TrafficLightButtonState();
 }
 
-class _TitleBarButtonState extends State<_TitleBarButton> {
+class _TrafficLightButtonState extends State<_TrafficLightButton> {
   bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    Color bgColor = Colors.transparent;
-    Color iconColor = AppColors.neutral10;
-
-    if (_hovered) {
-      if (widget.isClose) {
-        bgColor = AppColors.errorBase;
-        iconColor = AppColors.neutral13;
-      } else {
-        bgColor = AppColors.neutral4;
-        iconColor = AppColors.neutral13;
-      }
-    }
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Tooltip(
-          message: widget.tooltip,
-          waitDuration: const Duration(milliseconds: 600),
-          child: Container(
-            width: 44,
-            height: double.infinity,
-            color: bgColor,
-            alignment: Alignment.center,
-            child: Icon(widget.icon, size: 14, color: iconColor),
+    return AppTooltip(
+      text: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: Center(
+              child: Container(
+                key: widget.dotKey,
+                width: 12,
+                height: 12,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  shape: BoxShape.circle,
+                ),
+                child: _hovered
+                    ? Icon(
+                        widget.glyph,
+                        key: widget.glyphKey,
+                        size: 8,
+                        color: widget.glyphColor,
+                      )
+                    : null,
+              ),
+            ),
           ),
         ),
       ),

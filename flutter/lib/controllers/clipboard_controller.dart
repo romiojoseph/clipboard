@@ -34,6 +34,7 @@ class ClipboardController extends ChangeNotifier {
   String _editText = '';
 
   Timer? _dbPollTimer;
+  Timer? _searchDebounce;
   int _consecutiveNoChanges = 0;
   (int, String)? _lastDbSignature;
   Map<String, int> _tagCounts = {};
@@ -153,6 +154,7 @@ class ClipboardController extends ChangeNotifier {
   @override
   void dispose() {
     _dbPollTimer?.cancel();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -246,7 +248,10 @@ class ClipboardController extends ChangeNotifier {
     if (_query == q) return;
     _query = q;
     _consecutiveNoChanges = 0;
-    fetchClips();
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 200), () {
+      fetchClips();
+    });
   }
 
   void setTagFilter(String? tag) {

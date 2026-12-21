@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -65,7 +65,7 @@ class SquircleClipper extends CustomClipper<Path> {
   bool shouldReclip(SquircleClipper oldClipper) => oldClipper.radius != radius;
 }
 
-class CodeHighlightView extends StatelessWidget {
+class CodeHighlightView extends StatefulWidget {
   final String code;
   final String language;
   final Widget? header;
@@ -78,6 +78,21 @@ class CodeHighlightView extends StatelessWidget {
     this.header,
     this.theme = codeHighlightDarkTheme,
   });
+
+  @override
+  State<CodeHighlightView> createState() => _CodeHighlightViewState();
+}
+
+class _CodeHighlightViewState extends State<CodeHighlightView> {
+  final ScrollController _verticalController = ScrollController();
+  final ScrollController _horizontalController = ScrollController();
+
+  @override
+  void dispose() {
+    _verticalController.dispose();
+    _horizontalController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -102,23 +117,39 @@ class CodeHighlightView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ?header,
+            ?widget.header,
 
-            // Code Body with SelectionArea
+            // Code body with explicit scroll controllers and visible scrollbars
+            // so long snippets can always be navigated with wheel, drag, or
+            // scrollbar on desktop.
             Flexible(
               child: SelectionArea(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.vertical,
+                child: Scrollbar(
+                  controller: _verticalController,
+                  thumbVisibility: true,
                   child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: HighlightView(
-                      code,
-                      language: language == 'plaintext' ? '' : language,
-                      theme: theme,
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      textStyle: const TextStyle(
-                        fontSize: AppTypography.bodySize,
-                        height: 1.5,
+                    controller: _verticalController,
+                    scrollDirection: Axis.vertical,
+                    child: Scrollbar(
+                      controller: _horizontalController,
+                      thumbVisibility: true,
+                      notificationPredicate: (notification) =>
+                          notification.depth == 0,
+                      child: SingleChildScrollView(
+                        controller: _horizontalController,
+                        scrollDirection: Axis.horizontal,
+                        child: HighlightView(
+                          widget.code,
+                          language: widget.language == 'plaintext'
+                              ? ''
+                              : widget.language,
+                          theme: widget.theme,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          textStyle: const TextStyle(
+                            fontSize: AppTypography.bodySize,
+                            height: 1.5,
+                          ),
+                        ),
                       ),
                     ),
                   ),

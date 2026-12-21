@@ -1,4 +1,5 @@
 import '../services/content_detector_service.dart';
+import '../utils/date_formatter.dart';
 
 class ClipFlags {
   final bool isUrl;
@@ -111,7 +112,7 @@ class ClipModel {
       'pinned': pinned ? 1 : 0,
       'saved': saved ? 1 : 0,
       'tags': tags,
-      'created_at': createdAt.toUtc().toIso8601String(),
+      'created_at': DateFormatter.utcIso8601Millis(createdAt),
     };
   }
 

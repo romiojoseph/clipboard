@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../controllers/clipboard_controller.dart';
 import '../../models/clip_model.dart';
 import '../../theme/app_colors.dart';
